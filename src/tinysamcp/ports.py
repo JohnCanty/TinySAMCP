@@ -1,0 +1,52 @@
+"""Discover serial ports that may be a tinySA."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+from tinysamcp.protocol import looks_like_tinysa_port
+
+
+@dataclass
+class SerialPortInfo:
+    device: str
+    description: str
+    hwid: str
+    vid: int | None
+    pid: int | None
+    serial_number: str | None
+    likely_tinysa: bool
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+def list_serial_ports() -> list[SerialPortInfo]:
+    from serial.tools import list_ports
+
+    found: list[SerialPortInfo] = []
+    for port in list_ports.comports():
+        vid = port.vid
+        pid = port.pid
+        description = port.description or ""
+        found.append(
+            SerialPortInfo(
+                device=port.device,
+                description=description,
+                hwid=port.hwid or "",
+                vid=vid,
+                pid=pid,
+                serial_number=port.serial_number,
+                likely_tinysa=looks_like_tinysa_port(vid, pid, description),
+            )
+        )
+    found.sort(key=lambda item: (not item.likely_tinysa, item.device))
+    return found
+
+
+def preferred_port(ports: list[SerialPortInfo] | None = None) -> str | None:
+    ports = ports if ports is not None else list_serial_ports()
+    for port in ports:
+        if port.likely_tinysa:
+            return port.device
+    return None

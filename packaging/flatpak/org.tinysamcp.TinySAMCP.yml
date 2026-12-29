@@ -1,0 +1,21 @@
+app-id: org.tinysamcp.TinySAMCP
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+command: tinysamcp
+finish-args:
+  - --share=network
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=all
+  - --filesystem=xdg-run/udev:ro
+modules:
+  - name: tinysamcp
+    buildsystem: simple
+    build-commands:
+      - pip3 install --prefix=/app .
+      - install -Dm755 packaging/flatpak/tinysamcp.sh /app/bin/tinysamcp
+      - install -Dm644 packaging/tinysamcp.desktop /app/share/applications/org.tinysamcp.TinySAMCP.desktop
+    sources:
+      - type: dir
+        path: ../..

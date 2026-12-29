@@ -1,0 +1,33 @@
+from starlette.testclient import TestClient
+
+from tinysamcp.session import AnalyzerSession
+from tinysamcp.web import create_app
+
+
+def test_page_reports_ready_without_radio():
+    app = create_app(AnalyzerSession())
+    with TestClient(app) as client:
+        page = client.get("/")
+        assert page.status_code == 200
+        assert "TinySAMCP" in page.text
+        status = client.get("/api/status").json()
+        assert status["connected"] is False
+        assert status["message"] == "No tinySA is connected. Ready to connect."
+        tools = client.get("/api/tools").json()["tools"]
+        names = [item["name"] for item in tools]
+        assert "read_trace" in names
+        assert "connect" in names
+
+
+def test_web_connect_to_fake_device(fake_tinysa):
+    session = AnalyzerSession()
+    app = create_app(session)
+    with TestClient(app) as client:
+        connected = client.post("/api/connect", json={"port": fake_tinysa.path})
+        assert connected.status_code == 200
+        body = connected.json()
+        assert body["connected"] is True
+        trace = client.get("/api/trace?which=2").json()
+        assert trace["count"] == 5
+        client.post("/api/disconnect", json={})
+    session.disconnect()
