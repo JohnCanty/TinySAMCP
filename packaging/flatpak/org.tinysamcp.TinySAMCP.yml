@@ -1,6 +1,6 @@
 app-id: org.tinysamcp.TinySAMCP
 runtime: org.freedesktop.Platform
-runtime-version: "24.08"
+runtime-version: "25.08"
 sdk: org.freedesktop.Sdk
 command: tinysamcp
 finish-args:
@@ -13,9 +13,21 @@ modules:
   - name: tinysamcp
     buildsystem: simple
     build-commands:
-      - pip3 install --prefix=/app .
+      - python3 packaging/make-icon.py packaging/flatpak/tinysamcp.png
+      - pip3 install --prefix=/app --no-index --find-links=packaging/flatpak/python-packages --no-build-isolation setuptools wheel
+      - pip3 install --prefix=/app --no-index --find-links=packaging/flatpak/python-packages --no-build-isolation .
       - install -Dm755 packaging/flatpak/tinysamcp.sh /app/bin/tinysamcp
-      - install -Dm644 packaging/tinysamcp.desktop /app/share/applications/org.tinysamcp.TinySAMCP.desktop
+      - install -Dm644 packaging/flatpak/org.tinysamcp.TinySAMCP.desktop /app/share/applications/org.tinysamcp.TinySAMCP.desktop
+      - install -Dm644 packaging/flatpak/org.tinysamcp.TinySAMCP.metainfo.xml /app/share/metainfo/org.tinysamcp.TinySAMCP.metainfo.xml
+      - install -Dm644 packaging/flatpak/tinysamcp.png /app/share/icons/hicolor/256x256/apps/org.tinysamcp.TinySAMCP.png
     sources:
       - type: dir
         path: ../..
+        skip:
+          - .git
+          - .venv
+          - dist
+          - packaging/appimage/AppDir
+          - packaging/appimage/.cache
+          - packaging/flatpak/build-dir
+          - packaging/flatpak/repo

@@ -1,46 +1,64 @@
 #!/bin/bash
-# Build an AppImage that bundles a Python venv with TinySAMCP.
+# Build an AppImage that bundles a portable CPython and TinySAMCP.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APPDIR="$ROOT/packaging/appimage/AppDir"
 VERSION="${VERSION:-0.1.0}"
+ARCH="${ARCH:-x86_64}"
+PY_TAG="${PY_TAG:-20261215}"
+PY_VER="${PY_VER:-3.12.16}"
+CACHE="${CACHE:-$ROOT/packaging/appimage/.cache}"
+TARBALL="cpython-${PY_VER}+${PY_TAG}-${ARCH}-unknown-linux-gnu-install_only.tar.gz"
+URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PY_TAG}/${TARBALL}"
 
 rm -rf "$APPDIR"
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/opt"
+mkdir -p "$APPDIR" "$CACHE"
 
-python3 -m venv "$APPDIR/opt/venv"
-"$APPDIR/opt/venv/bin/pip" install --upgrade pip
-"$APPDIR/opt/venv/bin/pip" install "$ROOT"
+if [ ! -f "$CACHE/$TARBALL" ]; then
+  curl -fL -o "$CACHE/$TARBALL" "$URL"
+fi
+tar -xzf "$CACHE/$TARBALL" -C "$APPDIR"
+# The install_only archive extracts a top-level python/ directory.
+if [ -d "$APPDIR/python" ]; then
+  mv "$APPDIR/python" "$APPDIR/usr"
+fi
+mkdir -p "$APPDIR/usr/share/applications"
 
-cat > "$APPDIR/usr/bin/tinysamcp" <<'EOF'
-#!/bin/sh
-HERE="$(dirname "$(readlink -f "$0")")"
-exec "$HERE/../../opt/venv/bin/tinysamcp" "$@"
-EOF
-chmod 755 "$APPDIR/usr/bin/tinysamcp"
+"$APPDIR/usr/bin/python3" -m pip install --upgrade pip
+"$APPDIR/usr/bin/python3" -m pip install "$ROOT"
 
 cp "$ROOT/packaging/appimage/AppRun" "$APPDIR/AppRun"
 chmod 755 "$APPDIR/AppRun"
 cp "$ROOT/packaging/tinysamcp.desktop" "$APPDIR/tinysamcp.desktop"
 cp "$ROOT/packaging/tinysamcp.desktop" "$APPDIR/usr/share/applications/tinysamcp.desktop"
-
-# Minimal icon so appimagetool has the desktop icon name.
-python3 - <<'PY' > "$APPDIR/tinysamcp.svg"
-print('''<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
-<rect width="256" height="256" rx="36" fill="#10140f"/>
-<text x="128" y="148" text-anchor="middle" font-size="64" fill="#d6ff4b" font-family="sans-serif">SA</text>
-</svg>''')
-PY
-cp "$APPDIR/tinysamcp.svg" "$APPDIR/.DirIcon" 2>/dev/null || true
+python3 "$ROOT/packaging/make-icon.py" "$APPDIR/tinysamcp.png"
+cp "$APPDIR/tinysamcp.png" "$APPDIR/.DirIcon"
 
 mkdir -p "$ROOT/dist"
-OUT="$ROOT/dist/TinySAMCP-${VERSION}-x86_64.AppImage"
+OUT="$ROOT/dist/TinySAMCP-${VERSION}-${ARCH}.AppImage"
 
-if command -v appimagetool >/dev/null 2>&1; then
-  ARCH=x86_64 appimagetool "$APPDIR" "$OUT"
-  echo "Wrote $OUT"
-else
-  echo "AppDir is ready at $APPDIR"
-  echo "Install appimagetool, then run: ARCH=x86_64 appimagetool $APPDIR $OUT"
+APPIMAGETOOL="${APPIMAGETOOL:-}"
+if [ -z "$APPIMAGETOOL" ]; then
+  if command -v appimagetool >/dev/null 2>&1; then
+    APPIMAGETOOL="$(command -v appimagetool)"
+  else
+    APPIMAGETOOL="$CACHE/appimagetool-${ARCH}.AppImage"
+    if [ ! -x "$APPIMAGETOOL" ]; then
+      curl -fL -o "$APPIMAGETOOL" \
+        "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${ARCH}.AppImage"
+      chmod +x "$APPIMAGETOOL"
+    fi
+  fi
 fi
+
+if [ -x "$APPIMAGETOOL" ] || command -v "$APPIMAGETOOL" >/dev/null 2>&1; then
+  ARCH="$ARCH" "$APPIMAGETOOL" --appimage-extract-and-run "$APPDIR" "$OUT" \
+    || ARCH="$ARCH" "$APPIMAGETOOL" "$APPDIR" "$OUT"
+else
+  echo "appimagetool is required to write $OUT" >&2
+  exit 1
+fi
+
+chmod +x "$OUT"
+echo "Wrote $OUT"

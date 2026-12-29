@@ -117,13 +117,37 @@ Tests do not need a physical radio. A fake tinySA speaks the USB console on a ps
 
 ## Linux packages
 
-Packaging recipes live under `packaging/`:
+Build the packages from a checkout:
 
-- Debian package: `packaging/debian/build-deb.sh`
-- AppImage: `packaging/appimage/build-appimage.sh`
-- Flatpak: `packaging/flatpak/org.tinysamcp.TinySAMCP.yml`
+```bash
+packaging/debian/build-deb.sh
+packaging/appimage/build-appimage.sh
+packaging/flatpak/build-flatpak.sh
+```
 
-The Flatpak recipe grants serial device access. After install, run `tinysamcp` or launch TinySAMCP from the desktop.
+The artifacts land in `dist/`:
+
+- `tinysamcp_0.1.0_amd64.deb`
+- `TinySAMCP-0.1.0-x86_64.AppImage`
+- `TinySAMCP-0.1.0-x86_64.flatpak`
+
+Install examples:
+
+```bash
+sudo apt install ./dist/tinysamcp_0.1.0_amd64.deb
+chmod +x ./dist/TinySAMCP-0.1.0-x86_64.AppImage
+./dist/TinySAMCP-0.1.0-x86_64.AppImage
+flatpak install --user ./dist/TinySAMCP-0.1.0-x86_64.flatpak
+flatpak run org.tinysamcp.TinySAMCP
+```
+
+The Flatpak grants serial device access. After install, run `tinysamcp` or launch TinySAMCP from the desktop. The AppImage build downloads a portable CPython and `appimagetool` if they are not already cached. The Flatpak build needs `flatpak`, `flatpak-builder`, and the Freedesktop 25.08 runtime and SDK.
+
+## Release pipeline
+
+`.github/workflows/ci.yml` runs the tests on every pull request and on `main`.
+
+`.github/workflows/release.yml` builds the Debian package, AppImage, and Flatpak when a pull request review is submitted as **approved**, and again when `main` is updated. Approved pull requests get the three packages as workflow artifacts. A push to `main` also publishes those files on a GitHub Release named from the version in `pyproject.toml`.
 
 On Debian or Ubuntu, add your user to `dialout` if the port is not readable:
 

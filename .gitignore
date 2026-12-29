@@ -9,7 +9,12 @@ build/
 *.AppImage
 .flatpak-builder/
 packaging/appimage/AppDir/
+packaging/appimage/.cache/
 packaging/flatpak/repo/
+packaging/flatpak/build-dir/
+packaging/flatpak/python-packages/
+packaging/flatpak/tinysamcp.png
+*.flatpak
 *.png
 .coverage
 htmlcov/

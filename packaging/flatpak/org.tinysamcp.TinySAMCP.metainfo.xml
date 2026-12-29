@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.tinysamcp.TinySAMCP</id>
+  <name>TinySAMCP</name>
+  <summary>USB MCP bridge for tinySA and tinySA Ultra</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      Connect a tinySA or tinySA Ultra over USB and let an AI use it through
+      the Model Context Protocol. A local page shows whether the analyzer is
+      connected.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.tinysamcp.TinySAMCP.desktop</launchable>
+</component>
