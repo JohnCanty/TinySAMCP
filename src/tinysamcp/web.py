@@ -98,6 +98,47 @@ def create_app(session: AnalyzerSession | None = None):
 
     mcp.custom_route("/api/connect", methods=["POST"])(api(connect))
     mcp.custom_route("/api/disconnect", methods=["POST"])(api(disconnect))
+    mcp.custom_route("/api/permissions", methods=["GET"])(
+        api(lambda request: session.write_permissions())
+    )
+
+    def update_permissions(body: dict[str, Any]) -> dict[str, Any]:
+        if "all" in body:
+            return session.set_all_write_permissions(bool(body["all"]))
+        name = body.get("name")
+        if not name:
+            raise TinySAError("Pass a write permission name, or all=true/false.")
+        if "enabled" not in body:
+            raise TinySAError("Pass enabled true or false.")
+        return session.set_write_permission(str(name), bool(body["enabled"]))
+
+    def set_sweep(body: dict[str, Any]) -> dict[str, Any]:
+        points = body.get("points")
+        return session.set_sweep(body.get("start"), body.get("stop"), points)
+
+    def set_rbw(body: dict[str, Any]) -> dict[str, Any]:
+        if "value" not in body:
+            raise TinySAError("Pass an RBW value, or auto.")
+        return session.set_rbw(body["value"])
+
+    def set_marker(body: dict[str, Any]) -> dict[str, Any]:
+        marker_id = int(body.get("id", 0))
+        return session.set_marker(marker_id, str(body.get("action", "")), body.get("value"))
+
+    def set_trace_settings(body: dict[str, Any]) -> dict[str, Any]:
+        return session.set_trace_settings(
+            unit=body.get("unit"),
+            scale=body.get("scale"),
+            reflevel=body.get("reflevel"),
+        )
+
+    mcp.custom_route("/api/permissions", methods=["POST"])(api(update_permissions))
+    mcp.custom_route("/api/sweep", methods=["POST"])(api(set_sweep))
+    mcp.custom_route("/api/rbw", methods=["POST"])(api(set_rbw))
+    mcp.custom_route("/api/markers", methods=["POST"])(api(set_marker))
+    mcp.custom_route("/api/trace-settings", methods=["POST"])(api(set_trace_settings))
+    mcp.custom_route("/api/pause", methods=["POST"])(api(lambda body: session.pause_sweep()))
+    mcp.custom_route("/api/resume", methods=["POST"])(api(lambda body: session.resume_sweep()))
 
     @mcp.custom_route("/api/tools", methods=["GET"])
     async def tools(request: Request) -> Response:

@@ -4,11 +4,13 @@ from tinysamcp.errors import IdentifyError
 from tinysamcp.protocol import (
     classify_version,
     command_allowed,
+    is_write_command,
     parse_numbers,
     parse_rbw_hz,
     parse_trace_unit,
     parse_vbat_volts,
     strip_reply,
+    write_permission_for_command,
 )
 
 
@@ -44,3 +46,15 @@ def test_read_commands_only():
     assert not command_allowed("sweep 1M 10M")
     assert not command_allowed("pause")
     assert not command_allowed("scanraw 1M 10M 100")
+    assert is_write_command("sweep 100000000 200000000 5")
+    assert is_write_command("rbw auto")
+    assert is_write_command("rbw 30")
+    assert is_write_command("marker 1 peak")
+    assert is_write_command("trace dBm")
+    assert is_write_command("trace scale 10")
+    assert is_write_command("pause")
+    assert is_write_command("resume")
+    assert not is_write_command("sweep")
+    assert not is_write_command("rbw")
+    assert not is_write_command("attenuate 10")
+    assert write_permission_for_command("pause") == "pause_sweep"

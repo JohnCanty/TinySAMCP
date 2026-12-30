@@ -21,7 +21,7 @@ KNOWN_USB_IDS = {USB_ID_TINYSA, USB_ID_ULTRA}
 
 # Commands that wait on the sweep thread and may sit for up to ~20 s.
 SLOW_COMMANDS = re.compile(
-    r"^(data|trace|rbw|vbat|capture|sweeptime|status|sweep|marker|info|frequencies)\b"
+    r"^(data|trace|rbw|vbat|capture|sweeptime|status|sweep|marker|info|frequencies|pause|resume)\b"
 )
 
 READ_COMMANDS = {
@@ -127,6 +127,14 @@ def looks_like_tinysa_port(vid: int | None, pid: int | None, description: str = 
     return "tinysa" in blob or "tiny sa" in blob
 
 
+FREQ_TOKEN = re.compile(r"^\d+(\.\d+)?[kMG]?$")
+NUMBER_TOKEN = re.compile(r"^-?\d+(\.\d+)?$")
+TRACE_UNITS = {"dBm", "dBmV", "dBuV", "RAW", "V", "Vpp", "W", "dBV"}
+MARKER_ACTIONS = {"on", "off", "peak"}
+# Firmware usage: tinySA sweep points 0..290, Ultra 0..450. Accept 1..450 here.
+MAX_SWEEP_POINTS = 450
+
+
 def command_allowed(command: str) -> bool:
     """True when a console command is a read-only query this app will send."""
     parts = command.strip().split()
@@ -139,6 +147,98 @@ def command_allowed(command: str) -> bool:
         return len(parts) == 2 and parts[1] in {"0", "1", "2"}
     # Query forms only: no extra arguments that would change settings.
     return len(parts) == 1 or (name == "trace" and parts[1:] == [])
+
+
+def parse_frequency_hz(token: str) -> float | None:
+    """Parse a tinySA frequency token such as 100000000, 100M, or 0.1M."""
+    text = token.strip()
+    if not FREQ_TOKEN.match(text):
+        return None
+    scale = 1.0
+    if text[-1] in "kMG":
+        scale = {"k": 1e3, "M": 1e6, "G": 1e9}[text[-1]]
+        text = text[:-1]
+    try:
+        return float(text) * scale
+    except ValueError:
+        return None
+
+
+def format_frequency_token(value: int | float | str) -> str:
+    """Turn a frequency argument into a token the tinySA console accepts."""
+    if isinstance(value, str):
+        parsed = parse_frequency_hz(value)
+        if parsed is None:
+            raise ValueError(f"Not a tinySA frequency: {value}")
+        return value.strip()
+    hz = float(value)
+    if hz < 0:
+        raise ValueError("Frequency must be zero or positive.")
+    if hz == int(hz):
+        return str(int(hz))
+    return str(hz)
+
+
+def is_write_command(command: str) -> bool:
+    """True when a console command is a confirmed setter this app may send."""
+    parts = command.strip().split()
+    if not parts:
+        return False
+    name = parts[0]
+    if name in {"pause", "resume"}:
+        return len(parts) == 1
+    if name == "sweep":
+        if len(parts) not in {3, 4}:
+            return False
+        if parse_frequency_hz(parts[1]) is None or parse_frequency_hz(parts[2]) is None:
+            return False
+        if len(parts) == 4:
+            return parts[3].isdigit() and 1 <= int(parts[3]) <= MAX_SWEEP_POINTS
+        return True
+    if name == "rbw":
+        if len(parts) != 2:
+            return False
+        if parts[1].lower() == "auto":
+            return True
+        token = parts[1]
+        if token.lower().endswith("khz"):
+            token = token[:-3]
+        try:
+            khz = float(token)
+        except ValueError:
+            return False
+        return 0.3 <= khz <= 600
+    if name == "marker":
+        if len(parts) != 3 or parts[1] not in {"1", "2", "3", "4"}:
+            return False
+        action = parts[2]
+        if action.lower() in MARKER_ACTIONS:
+            return True
+        if action.isdigit():
+            return True
+        return parse_frequency_hz(action) is not None
+    if name == "trace":
+        if len(parts) == 2 and parts[1] in TRACE_UNITS:
+            return True
+        if len(parts) == 3 and parts[1] in {"scale", "reflevel"}:
+            return parts[2].lower() == "auto" or bool(NUMBER_TOKEN.match(parts[2]))
+        return False
+    return False
+
+
+def write_permission_for_command(command: str) -> str | None:
+    """Map a confirmed write command to the page permission that unlocks it."""
+    if not is_write_command(command):
+        return None
+    name = command.strip().split()[0]
+    return {
+        "sweep": "set_sweep",
+        "rbw": "set_rbw",
+        "marker": "set_marker",
+        "trace": "set_trace_settings",
+        "pause": "pause_sweep",
+        "resume": "resume_sweep",
+    }.get(name)
 
 
 def first_line(text: str) -> str:

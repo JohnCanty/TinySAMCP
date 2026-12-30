@@ -1,7 +1,7 @@
 """A fake tinySA on a pseudo-terminal, for tests and dry runs.
 
 This is not a hardware emulator of the RF path. It speaks enough of the
-USB console to exercise connect, identify, and read operations.
+USB console to exercise connect, identify, reads, and permitted writes.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ import select
 import threading
 import time
 import tty
+
+from tinysamcp.protocol import parse_frequency_hz
 
 
 class FakeTinySA:
@@ -31,6 +33,19 @@ class FakeTinySA:
         self.stored = [-70.0, -71.0, -72.0, -73.0, -74.0]
         self.temp = [-60.0, -61.0, -62.0, -63.0, -64.0]
         self.refresh = False
+        self.rbw_auto = False
+        self.rbw_khz = 850.0
+        self.paused = False
+        self.trace_unit = "dBm"
+        self.trace_scale = 10.0
+        self.trace_reflevel = -10.0
+        self.markers: dict[int, dict[str, float | bool | None]] = {
+            1: {"on": True, "index": 2, "frequency_hz": 150_000_000.0, "level": -22.0},
+            2: {"on": False, "index": None, "frequency_hz": None, "level": None},
+            3: {"on": False, "index": None, "frequency_hz": None, "level": None},
+            4: {"on": False, "index": None, "frequency_hz": None, "level": None},
+        }
+        self.commands: list[str] = []
 
     def start(self) -> "FakeTinySA":
         self._thread.start()
@@ -79,6 +94,8 @@ class FakeTinySA:
                 self._reply(line)
 
     def _reply(self, line: str) -> None:
+        if line:
+            self.commands.append(line)
         if line == "refresh off":
             self.refresh = False
             self._write("refresh off\r\nch> ")
@@ -107,7 +124,10 @@ class FakeTinySA:
                 "201 points max\r\n"
             )
         if cmd == "help":
-            return "commands: version info help frequencies data trace rbw sweep status vbat marker\r\n"
+            return (
+                "commands: version info help frequencies data trace rbw sweep "
+                "status vbat marker pause resume\r\n"
+            )
         if cmd == "frequencies":
             return "".join(f"{freq:.0f}\r\n" for freq in self._freqs())
         if cmd == "data":
@@ -117,17 +137,23 @@ class FakeTinySA:
                 return "data [0-2]\r\n"
             return "".join(f"{value:.9f}\r\n" for value in series)
         if cmd == "trace":
-            return "1: dBm -10.000000 10.000000\r\n"
+            return self._trace_command(parts)
         if cmd == "rbw":
-            return "850.0kHz\r\n"
+            return self._rbw_command(parts)
         if cmd == "sweep":
-            return f"{self.start_hz} {self.stop_hz} {self.points}\r\n"
+            return self._sweep_command(parts)
         if cmd == "status":
-            return "Resuming\r\n"
+            return "Paused\r\n" if self.paused else "Resuming\r\n"
+        if cmd == "pause":
+            self.paused = True
+            return ""
+        if cmd == "resume":
+            self.paused = False
+            return ""
         if cmd == "vbat":
             return "4012\r\n"
         if cmd == "marker":
-            return "1: 150000000 Hz -22.00 dBm\r\n"
+            return self._marker_command(parts)
         if cmd == "deviceid":
             return "0\r\n"
         if cmd == "mode":
@@ -135,6 +161,147 @@ class FakeTinySA:
         if cmd == "threads":
             return "fake threads\r\n"
         return "?\r\n"
+
+    def _sweep_command(self, parts: list[str]) -> str:
+        if len(parts) == 1:
+            return f"{self.start_hz} {self.stop_hz} {self.points}\r\n"
+        if len(parts) not in {3, 4}:
+            return "usage: sweep {start(Hz)} {stop(Hz)} [points]\r\n"
+        start = parse_frequency_hz(parts[1])
+        stop = parse_frequency_hz(parts[2])
+        if start is None or stop is None:
+            return "?\r\n"
+        points = self.points
+        if len(parts) == 4:
+            if not parts[3].isdigit():
+                return "?\r\n"
+            points = int(parts[3])
+        self.start_hz = int(start)
+        self.stop_hz = int(stop)
+        self._resize(points)
+        self._refresh_marker_readout()
+        return ""
+
+    def _rbw_command(self, parts: list[str]) -> str:
+        if len(parts) == 1:
+            prefix = "auto\r\n" if self.rbw_auto else ""
+            return f"{prefix}{self._rbw_text()}\r\n"
+        token = parts[1]
+        if token.lower() == "auto":
+            self.rbw_auto = True
+            self.rbw_khz = 850.0
+            return ""
+        try:
+            khz = float(token[:-3] if token.lower().endswith("khz") else token)
+        except ValueError:
+            return "?\r\n"
+        self.rbw_auto = False
+        self.rbw_khz = khz
+        return ""
+
+    def _rbw_text(self) -> str:
+        if self.rbw_khz >= 1000:
+            return f"{self.rbw_khz / 1000:.1f}MHz"
+        if self.rbw_khz == int(self.rbw_khz):
+            return f"{int(self.rbw_khz)}.0kHz" if self.rbw_khz >= 10 else f"{self.rbw_khz:.1f}kHz"
+        return f"{self.rbw_khz:.1f}kHz"
+
+    def _trace_command(self, parts: list[str]) -> str:
+        if len(parts) == 1:
+            return self._trace_text()
+        if len(parts) == 2:
+            self.trace_unit = parts[1]
+            return ""
+        if len(parts) == 3 and parts[1] in {"scale", "reflevel"}:
+            value = 0.0 if parts[2].lower() == "auto" else float(parts[2])
+            if parts[1] == "scale":
+                self.trace_scale = 10.0 if parts[2].lower() == "auto" else value
+            else:
+                self.trace_reflevel = -10.0 if parts[2].lower() == "auto" else value
+            return ""
+        return "?\r\n"
+
+    def _trace_text(self) -> str:
+        return (
+            f"1: {self.trace_unit} {self.trace_reflevel:.6f} {self.trace_scale:.6f}\r\n"
+        )
+
+    def _marker_command(self, parts: list[str]) -> str:
+        if len(parts) == 1:
+            return self._marker_text()
+        if len(parts) != 3 or not parts[1].isdigit():
+            return "usage: marker {id} on|off|peak|{freq}|{index}\r\n"
+        marker_id = int(parts[1])
+        if marker_id not in self.markers:
+            return "?\r\n"
+        action = parts[2]
+        marker = self.markers[marker_id]
+        if action.lower() == "off":
+            marker["on"] = False
+            return ""
+        if action.lower() == "on":
+            marker["on"] = True
+            if marker["index"] is None:
+                self._place_marker(marker_id, 0)
+            return ""
+        if action.lower() == "peak":
+            peak_index = max(range(len(self.levels)), key=lambda i: self.levels[i])
+            self._place_marker(marker_id, peak_index)
+            return self._marker_line(marker_id)
+        if action.isdigit() and parse_frequency_hz(action) is not None and int(action) < self.points:
+            # Prefer index when the token is a valid point index.
+            self._place_marker(marker_id, int(action))
+            return ""
+        freq = parse_frequency_hz(action)
+        if freq is None:
+            if action.isdigit():
+                index = int(action)
+                if 0 <= index < self.points:
+                    self._place_marker(marker_id, index)
+                    return ""
+            return "?\r\n"
+        freqs = self._freqs()
+        index = min(range(len(freqs)), key=lambda i: abs(freqs[i] - freq))
+        self._place_marker(marker_id, index)
+        marker["frequency_hz"] = float(freq if self.start_hz <= freq <= self.stop_hz else freqs[index])
+        return ""
+
+    def _place_marker(self, marker_id: int, index: int) -> None:
+        freqs = self._freqs()
+        index = max(0, min(index, len(freqs) - 1))
+        marker = self.markers[marker_id]
+        marker["on"] = True
+        marker["index"] = index
+        marker["frequency_hz"] = freqs[index]
+        marker["level"] = self.levels[index]
+
+    def _refresh_marker_readout(self) -> None:
+        for marker_id, marker in self.markers.items():
+            if marker["on"] and marker["index"] is not None:
+                self._place_marker(marker_id, int(marker["index"]))
+
+    def _marker_text(self) -> str:
+        lines = [
+            self._marker_line(marker_id)
+            for marker_id, marker in self.markers.items()
+            if marker["on"]
+        ]
+        if not lines:
+            return ""
+        return "".join(lines)
+
+    def _marker_line(self, marker_id: int) -> str:
+        marker = self.markers[marker_id]
+        freq = marker["frequency_hz"] or 0
+        level = marker["level"] if marker["level"] is not None else 0.0
+        return f"{marker_id}: {freq:.0f} Hz {level:.2f} {self.trace_unit}\r\n"
+
+    def _resize(self, points: int) -> None:
+        points = max(1, points)
+        self.points = points
+        self.levels = _resize_series(self.levels, points, -80.0)
+        self.stored = _resize_series(self.stored, points, -70.0)
+        self.temp = _resize_series(self.temp, points, -60.0)
 
     def _freqs(self) -> list[float]:
         if self.points == 1:
@@ -144,6 +311,24 @@ class FakeTinySA:
 
     def _write(self, text: str) -> None:
         os.write(self.master_fd, text.encode("ascii"))
+
+
+def _resize_series(values: list[float], points: int, fill: float) -> list[float]:
+    if len(values) == points:
+        return list(values)
+    if not values:
+        return [fill] * points
+    if points == 1:
+        return [values[len(values) // 2]]
+    resized: list[float] = []
+    last = len(values) - 1
+    for i in range(points):
+        src = i * last / (points - 1)
+        left = int(src)
+        right = min(left + 1, last)
+        frac = src - left
+        resized.append(values[left] * (1 - frac) + values[right] * frac)
+    return resized
 
 
 def _line_end(buf: bytearray) -> int | None:

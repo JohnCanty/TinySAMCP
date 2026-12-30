@@ -13,6 +13,7 @@ from tinysamcp.protocol import (
     PROMPT,
     command_allowed,
     is_slow_command,
+    is_write_command,
     strip_reply,
 )
 
@@ -43,9 +44,19 @@ class SerialLink:
         if written is not None and written != len(data):
             raise TinySAError("Short write to the serial port.")
 
-    def command(self, command: str, timeout: float | None = None) -> str:
+    def command(
+        self,
+        command: str,
+        timeout: float | None = None,
+        *,
+        write_permitted: bool = False,
+    ) -> str:
         command = command.strip()
-        if not command_allowed(command):
+        if command_allowed(command):
+            pass
+        elif write_permitted and is_write_command(command):
+            pass
+        else:
             raise TinySAError(f"Refusing to send a command that can change settings: {command}")
         slow = is_slow_command(command)
         wait = timeout if timeout is not None else (22.0 if slow else self.timeout)
