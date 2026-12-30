@@ -29,9 +29,17 @@ class BytePort(Protocol):
 class SerialLink:
     """One exclusive text console session."""
 
-    def __init__(self, port: BytePort, timeout: float = 2.0) -> None:
+    def __init__(
+        self,
+        port: BytePort,
+        timeout: float = 2.0,
+        profile: str = "tinysa",
+        family: str = "tinysa",
+    ) -> None:
         self.port = port
         self.timeout = timeout
+        self.profile = profile
+        self.family = family
         self._lock = threading.Lock()
         self._pending = bytearray()
 
@@ -52,9 +60,9 @@ class SerialLink:
         write_permitted: bool = False,
     ) -> str:
         command = command.strip()
-        if command_allowed(command):
+        if command_allowed(command, self.profile):
             pass
-        elif write_permitted and is_write_command(command):
+        elif write_permitted and is_write_command(command, self.profile, self.family):
             pass
         else:
             raise TinySAError(f"Refusing to send a command that can change settings: {command}")

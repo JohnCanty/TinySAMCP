@@ -331,6 +331,217 @@ def _resize_series(values: list[float], points: int, fill: float) -> list[float]
     return resized
 
 
+class FakeNanoVNA:
+    """Background console for one listed NanoVNA firmware banner."""
+
+    BANNERS = {
+        "nanovna-factory": {
+            "version": "0.5.0-test\r\n",
+            "info": (
+                "NanoVNA\r\n"
+                "2016-2020 Copyright @edy555\r\n"
+                "Licensed under GPL. See: https://github.com/ttrftech/NanoVNA\r\n"
+                "Version: 0.5.0-test\r\n"
+            ),
+            "family": "factory",
+        },
+        "nanovna-dislord": {
+            "version": "1.2.52\r\n",
+            "info": (
+                "Board: NanoVNA-H 4\r\n"
+                "2019-2024 Copyright @DiSlord (based on @edy555 source)\r\n"
+                "Licensed under GPL.\r\n"
+                "  https://github.com/DiSlord/NanoVNA-D\r\n"
+                "Version: 1.2.52\r\n"
+            ),
+            "family": "dislord",
+        },
+        "nanovna-dipstick": {
+            "version": "1.2.52\r\n",
+            "info": (
+                "Board: NanoVNA-H\r\n"
+                "2019-2024 Copyright @DiSlord (based on @edy555 source)\r\n"
+                "Dude Tested edition: DipStick Lite 0.18\r\n"
+                "  Support DipStick: https://buymeacoffee.com/hamradiodude\r\n"
+                "Version: 1.2.52\r\n"
+            ),
+            "family": "dislord",
+        },
+        "nanovna-nanovnape": {
+            "version": "1.2.52\r\n",
+            "info": (
+                "Board: NanoVNA-H 4\r\n"
+                "2019-2024 Copyright @DiSlord (based on @edy555 source)\r\n"
+                "Version: 1.2.52\r\n"
+                "NanoVNApe V0.7 by TheSmokinApe\r\n"
+            ),
+            "family": "dislord",
+        },
+    }
+
+    def __init__(self, profile: str = "nanovna-factory") -> None:
+        if profile not in self.BANNERS:
+            raise ValueError(f"Unknown fake NanoVNA profile: {profile}")
+        self.profile = profile
+        self.banner = self.BANNERS[profile]
+        self.master_fd, self.slave_fd = pty.openpty()
+        tty.setraw(self.slave_fd)
+        self.path = os.ttyname(self.slave_fd)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._serve, name="fake-nanovna", daemon=True)
+        self.points = 5
+        self.start_hz = 100_000_000
+        self.stop_hz = 200_000_000
+        self.s11 = [(0.90, 0.10), (0.70, 0.20), (0.20, 0.05), (0.60, -0.10), (0.85, 0.02)]
+        self.s21 = [(0.10, 0.00), (0.20, 0.01), (0.40, 0.02), (0.15, -0.01), (0.05, 0.00)]
+        self.paused = False
+        self.commands: list[str] = []
+
+    def start(self) -> "FakeNanoVNA":
+        self._thread.start()
+        time.sleep(0.05)
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+        try:
+            os.write(self.master_fd, b"\n")
+        except OSError:
+            pass
+        self._thread.join(timeout=1.0)
+        for fd in (self.master_fd, self.slave_fd):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    def __enter__(self) -> "FakeNanoVNA":
+        return self.start()
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+    def _serve(self) -> None:
+        buf = bytearray()
+        while not self._stop.is_set():
+            ready, _, _ = select.select([self.master_fd], [], [], 0.1)
+            if not ready:
+                continue
+            try:
+                chunk = os.read(self.master_fd, 1024)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf.extend(chunk)
+            while True:
+                cut = _line_end(buf)
+                if cut is None:
+                    break
+                raw = bytes(buf[:cut]).decode("ascii", errors="replace")
+                del buf[: cut + 1]
+                line = raw.replace("\r", "").strip()
+                self._reply(line)
+
+    def _reply(self, line: str) -> None:
+        if line:
+            self.commands.append(line)
+        if not line:
+            self._write("\r\nch> ")
+            return
+        if line == "refresh off" and self.banner["family"] == "dislord":
+            self._write("refresh off\r\nch> ")
+            return
+        body = self._body(line)
+        self._write(f"{line}\r\n{body}ch> ")
+
+    def _body(self, line: str) -> str:
+        parts = line.split()
+        cmd = parts[0]
+        if cmd == "version":
+            return self.banner["version"]
+        if cmd == "info":
+            return self.banner["info"]
+        if cmd == "help":
+            return "Commands: scan data frequencies sweep pause resume trace marker vbat help info version\r\n"
+        if cmd == "frequencies":
+            return "".join(f"{freq:.0f}\r\n" for freq in self._freqs())
+        if cmd == "data":
+            which = parts[1] if len(parts) > 1 else "0"
+            series = {"0": self.s11, "1": self.s21}.get(which)
+            if series is None:
+                return "usage: data [array]\r\n"
+            return "".join(f"{real:.6f} {imag:.6f}\r\n" for real, imag in series)
+        if cmd == "sweep":
+            return self._sweep_command(parts)
+        if cmd == "trace":
+            return "0 logmag CH0 10.000000 7.000000\r\n"
+        if cmd == "marker":
+            return self._marker_command(parts)
+        if cmd == "vbat":
+            return "4012 mV\r\n"
+        if cmd == "pause":
+            self.paused = True
+            return ""
+        if cmd == "resume":
+            self.paused = False
+            return ""
+        if cmd == "scan":
+            return "scan refused by fake read path\r\n"
+        return f"{cmd}?\r\n"
+
+    def _sweep_command(self, parts: list[str]) -> str:
+        if len(parts) == 1:
+            return f"{self.start_hz} {self.stop_hz} {self.points}\r\n"
+        if self.banner["family"] == "factory" and len(parts) != 3:
+            return "usage: sweep {start(Hz)} [stop(Hz)]\r\n"
+        if len(parts) not in {3, 4}:
+            return "usage: sweep {start(Hz)} [stop(Hz)] [points]\r\n"
+        self.start_hz = int(float(parts[1]))
+        self.stop_hz = int(float(parts[2]))
+        if len(parts) == 4:
+            self.points = int(parts[3])
+            self.s11 = _resize_pairs(self.s11, self.points)
+            self.s21 = _resize_pairs(self.s21, self.points)
+        return ""
+
+    def _marker_command(self, parts: list[str]) -> str:
+        if len(parts) == 1:
+            return "1 2 150000000\r\n"
+        if len(parts) == 3 and parts[1] in {"1", "2", "3", "4"}:
+            return ""
+        return "marker [n] [on|off|{index}]\r\n"
+
+    def _freqs(self) -> list[float]:
+        if self.points == 1:
+            return [float(self.start_hz)]
+        step = (self.stop_hz - self.start_hz) / (self.points - 1)
+        return [self.start_hz + i * step for i in range(self.points)]
+
+    def _write(self, text: str) -> None:
+        os.write(self.master_fd, text.encode("ascii"))
+
+
+def _resize_pairs(values: list[tuple[float, float]], points: int) -> list[tuple[float, float]]:
+    if points <= 0:
+        return []
+    if not values:
+        return [(1.0, 0.0)] * points
+    if len(values) == points:
+        return list(values)
+    resized: list[tuple[float, float]] = []
+    last = len(values) - 1
+    for i in range(points):
+        src = 0 if points == 1 else i * last / (points - 1)
+        left = int(src)
+        right = min(left + 1, last)
+        frac = src - left
+        real = values[left][0] * (1 - frac) + values[right][0] * frac
+        imag = values[left][1] * (1 - frac) + values[right][1] * frac
+        resized.append((real, imag))
+    return resized
+
+
 def _line_end(buf: bytearray) -> int | None:
     for i, byte in enumerate(buf):
         if byte in (10, 13):  # LF or CR

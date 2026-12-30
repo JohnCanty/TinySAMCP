@@ -14,9 +14,23 @@ from tinysamcp.permissions import (
     permission_label,
 )
 from tinysamcp.ports import SerialPortInfo, list_serial_ports, preferred_port
+from tinysamcp.profiles import (
+    DEFAULT_PROFILE,
+    NANOVNA_PROFILES,
+    PROFILE_FACTORY,
+    PROFILE_TINYSA,
+    classify_banner,
+    identity_payload,
+    magnitudes_db,
+    mismatch_message,
+    parse_complex_pairs,
+    profile_choices,
+    profile_label,
+    require_profile,
+    unsupported,
+)
 from tinysamcp.protocol import (
     TRACE_UNITS,
-    classify_version,
     format_frequency_token,
     is_write_command,
     parse_frequency_hz,
@@ -30,7 +44,7 @@ PortOpener = Callable[[str], Any]
 
 
 class AnalyzerSession:
-    """Owns at most one USB serial connection to a tinySA."""
+    """Owns at most one USB serial connection to the selected analyzer."""
 
     def __init__(self, opener: PortOpener | None = None) -> None:
         self._opener = opener or open_serial
@@ -40,12 +54,14 @@ class AnalyzerSession:
         self._identity: dict[str, str] | None = None
         self._last_error: str | None = None
         self._write_permissions = default_write_permissions()
+        self._profile = DEFAULT_PROFILE
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             ports = [port.as_dict() for port in self._safe_ports()]
             connected = self._link is not None
             allowed = [name for name, on in self._write_permissions.items() if on]
+            selected = profile_label(self._profile)
             if connected and self._identity:
                 if allowed:
                     message = (
@@ -60,7 +76,7 @@ class AnalyzerSession:
             elif connected:
                 message = f"Connected on {self._port}."
             else:
-                message = "No tinySA is connected. Ready to connect."
+                message = f"No device is connected. Selected device: {selected}. Ready to connect."
             return {
                 "connected": connected,
                 "ready": True,
@@ -72,34 +88,71 @@ class AnalyzerSession:
                 "write_permissions": dict(self._write_permissions),
                 "write_tools": [dict(item) for item in WRITE_TOOLS],
                 "writes_enabled": bool(allowed),
+                "selected_profile": self._profile,
+                "selected_device": selected,
+                "device_profiles": profile_choices(),
             }
 
     def list_ports(self) -> list[dict[str, Any]]:
         return [port.as_dict() for port in self._safe_ports()]
+
+    def device_selection(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "selected_profile": self._profile,
+                "selected_device": profile_label(self._profile),
+                "device_profiles": profile_choices(),
+            }
+
+    def set_device_profile(self, profile_id: str) -> dict[str, Any]:
+        with self._lock:
+            try:
+                chosen = require_profile(str(profile_id))
+            except ValueError as exc:
+                raise TinySAError(str(exc)) from exc
+            if self._link is not None and chosen != self._profile:
+                raise TinySAError("Disconnect before choosing a different device.")
+            self._profile = chosen
+            self._last_error = None
+            return self.snapshot()
 
     def connect(self, port: str | None = None) -> dict[str, Any]:
         with self._lock:
             if self._link is not None:
                 raise TinySAError(f"Already connected on {self._port}. Disconnect first.")
             chosen = port or preferred_port(self._safe_ports())
+            selected = profile_label(self._profile)
             if not chosen:
-                self._last_error = "No likely tinySA serial port was found."
+                self._last_error = "No likely analyzer serial port was found."
                 raise TinySAError(
-                    "No tinySA is connected. Plug in a tinySA or tinySA Ultra, "
+                    f"No device is connected. Plug in the selected {selected}, "
                     "or pass the serial device path."
                 )
+            link = None
+            serial_port = None
             try:
                 serial_port = self._opener(chosen)
-                link = SerialLink(serial_port)
-                link.disable_screen_push()
-                version = link.command("version")
-                identity = classify_version(version)
-            except IdentifyError:
-                self._close_quietly(locals().get("link"), locals().get("serial_port"))
-                self._last_error = "The serial device is not a tinySA."
+                link = SerialLink(serial_port, profile=self._profile, family=self._family_for_profile())
+                if self._profile == PROFILE_TINYSA:
+                    link.disable_screen_push()
+                else:
+                    link.resync()
+                identity, version, info = self._read_identity(link)
+                self._accept_or_refuse(identity, version, info)
+                if identity.get("family") == "dislord":
+                    link.profile = self._profile
+                    link.family = "dislord"
+                    link.disable_screen_push()
+                    identity, version, info = self._read_identity(link)
+                    self._accept_or_refuse(identity, version, info)
+                link.profile = self._profile
+                link.family = identity.get("family") or self._family_for_profile()
+            except IdentifyError as exc:
+                self._close_quietly(link, serial_port)
+                self._last_error = str(exc)
                 raise
             except Exception as exc:
-                self._close_quietly(locals().get("link"), locals().get("serial_port"))
+                self._close_quietly(link, serial_port)
                 self._last_error = str(exc)
                 raise TinySAError(f"Could not connect on {chosen}: {exc}") from exc
             self._link = link
@@ -121,23 +174,17 @@ class AnalyzerSession:
     def identify(self) -> dict[str, Any]:
         with self._lock:
             link = self._require()
-            version = link.command("version")
-            identity = classify_version(version)
+            identity, version, info = self._read_identity(link)
+            self._accept_or_refuse(identity, version, info)
             self._identity = identity
-            return {
-                "port": self._port,
-                "model": identity["model"],
-                "kind": identity["kind"],
-                "firmware": identity["firmware"],
-                "version_text": version,
-            }
+            link.family = identity.get("family") or link.family
+            return identity_payload(identity, self._port, version, info)
 
     def device_info(self) -> dict[str, Any]:
         with self._lock:
             link = self._require()
-            info = link.command("info", timeout=5.0)
-            version = link.command("version")
-            identity = classify_version(version)
+            identity, version, info = self._read_identity(link)
+            self._accept_or_refuse(identity, version, info)
             self._identity = identity
             battery = None
             vbat_text = ""
@@ -147,12 +194,16 @@ class AnalyzerSession:
             except TinySAError as exc:
                 vbat_text = str(exc)
             status = ""
-            try:
-                status = link.command("status")
-            except TinySAError as exc:
-                status = str(exc)
+            if self._profile == PROFILE_TINYSA:
+                try:
+                    status = link.command("status")
+                except TinySAError as exc:
+                    status = str(exc)
+            else:
+                status = unsupported(self._profile, "read_status")
             return {
                 "port": self._port,
+                "profile": identity["profile"],
                 "model": identity["model"],
                 "firmware": identity["firmware"],
                 "version_text": version,
@@ -170,14 +221,16 @@ class AnalyzerSession:
     def read_trace_settings(self) -> dict[str, Any]:
         with self._lock:
             text = self._require().command("trace")
+            unit = parse_trace_unit(text) if self._profile == PROFILE_TINYSA else None
             return {
                 "trace_text": text,
-                "unit": parse_trace_unit(text),
+                "unit": unit,
                 "port": self._port,
             }
 
     def read_rbw(self) -> dict[str, Any]:
         with self._lock:
+            self._require_tinysa("read_rbw")
             text = self._require().command("rbw")
             return {"rbw_text": text, "rbw_hz": parse_rbw_hz(text), "port": self._port}
 
@@ -188,6 +241,8 @@ class AnalyzerSession:
             return {"frequencies_hz": values, "count": len(values), "port": self._port}
 
     def read_trace(self, which: int = 2) -> dict[str, Any]:
+        if self._profile in NANOVNA_PROFILES:
+            return self._read_nanovna_trace(which)
         if which not in (0, 1, 2):
             raise TinySAError("Trace index must be 0 (temp), 1 (stored), or 2 (measurement).")
         with self._lock:
@@ -222,6 +277,7 @@ class AnalyzerSession:
 
     def read_status(self) -> dict[str, Any]:
         with self._lock:
+            self._require_tinysa("read_status")
             text = self._require().command("status")
             return {"status_text": text, "port": self._port}
 
@@ -279,6 +335,19 @@ class AnalyzerSession:
                 raise TinySAError("Sweep point count must be an integer from 1 to 450.")
             command = f"{command} {points}"
         with self._lock:
+            if self._profile in NANOVNA_PROFILES:
+                self._require_connected()
+                family = self._family()
+                if family == "factory" and points is not None:
+                    raise TinySAError(unsupported(self._profile, "set_sweep with a point count"))
+                if family == "factory":
+                    command = f"sweep {_plain_hz_token(start_token)} {_plain_hz_token(stop_token)}"
+                else:
+                    command = (
+                        f"sweep {_plain_hz_token(start_token)} {_plain_hz_token(stop_token)}"
+                    )
+                    if points is not None:
+                        command = f"{command} {points}"
             reply = self._write("set_sweep", command)
             sweep = self.read_sweep()
             sweep["command"] = command
@@ -288,6 +357,7 @@ class AnalyzerSession:
     def set_rbw(self, value: str | int | float) -> dict[str, Any]:
         token = _rbw_arg(value)
         with self._lock:
+            self._require_tinysa("set_rbw")
             reply = self._write("set_rbw", f"rbw {token}")
             current = self.read_rbw()
             current["command"] = f"rbw {token}"
@@ -305,7 +375,9 @@ class AnalyzerSession:
             raise TinySAError("Marker id must be 1, 2, 3, or 4.")
         action_text = str(action).strip()
         lowered = action_text.lower()
-        if lowered in {"on", "off", "peak"}:
+        if self._profile in NANOVNA_PROFILES:
+            command = self._nanovna_marker_command(marker_id, lowered, action_text, value)
+        elif lowered in {"on", "off", "peak"}:
             command = f"marker {marker_id} {lowered}"
         elif lowered in {"frequency", "freq"}:
             if value is None:
@@ -349,6 +421,7 @@ class AnalyzerSession:
         if not commands:
             raise TinySAError("Set a trace unit, scale, or reference level.")
         with self._lock:
+            self._require_tinysa("set_trace_settings")
             replies = [self._write("set_trace_settings", command) for command in commands]
             settings = self.read_trace_settings()
             settings["commands"] = commands
@@ -358,7 +431,13 @@ class AnalyzerSession:
     def pause_sweep(self) -> dict[str, Any]:
         with self._lock:
             reply = self._write("pause_sweep", "pause")
-            status = self.read_status()
+            if self._profile == PROFILE_TINYSA:
+                status = self.read_status()
+            else:
+                status = {
+                    "status_text": unsupported(self._profile, "read_status"),
+                    "port": self._port,
+                }
             status["command"] = "pause"
             status["reply"] = reply
             return status
@@ -366,10 +445,97 @@ class AnalyzerSession:
     def resume_sweep(self) -> dict[str, Any]:
         with self._lock:
             reply = self._write("resume_sweep", "resume")
-            status = self.read_status()
+            if self._profile == PROFILE_TINYSA:
+                status = self.read_status()
+            else:
+                status = {
+                    "status_text": unsupported(self._profile, "read_status"),
+                    "port": self._port,
+                }
             status["command"] = "resume"
             status["reply"] = reply
             return status
+
+    def _read_nanovna_trace(self, which: int) -> dict[str, Any]:
+        # which 1 is S21. which 0 or 2 is S11. Never send data 2: on NanoVNA that is calibration data.
+        # Never send scan: on some DipStick Lite builds one USB scan has frozen on-screen readings.
+        if which not in (0, 1, 2):
+            raise TinySAError("NanoVNA trace index must be 0 or 2 for S11, or 1 for S21.")
+        channel = 1 if which == 1 else 0
+        with self._lock:
+            link = self._require()
+            freq_text = link.command("frequencies", timeout=5.0)
+            data_text = link.command(f"data {channel}", timeout=5.0)
+            freqs = parse_numbers(freq_text)
+            pairs = parse_complex_pairs(data_text)
+            values = magnitudes_db(pairs)
+            if freqs and values and len(freqs) != len(values):
+                raise TinySAError(
+                    f"Frequency count {len(freqs)} does not match S-parameter count {len(values)}. "
+                    "The sweep may have changed during the read."
+                )
+            peak = _peak(freqs, values)
+            return {
+                "port": self._port,
+                "trace": which,
+                "parameter": "S21" if channel == 1 else "S11",
+                "unit": "dB",
+                "count": len(values),
+                "frequencies_hz": freqs,
+                "levels": values,
+                "sparameters": [{"real": real, "imag": imag} for real, imag in pairs],
+                "peak": peak,
+                "raw_data": data_text,
+            }
+
+    def _read_identity(self, link: SerialLink) -> tuple[dict[str, str], str, str]:
+        version = link.command("version")
+        info = ""
+        try:
+            info = link.command("info", timeout=5.0)
+        except TinySAError:
+            info = ""
+        identity = classify_banner(version, info)
+        if identity is None and self._profile == PROFILE_TINYSA:
+            # tinySA version text is enough when info is unavailable.
+            from tinysamcp.protocol import classify_version
+
+            try:
+                tiny = classify_version(version)
+            except IdentifyError:
+                tiny = None
+            if tiny:
+                identity = {
+                    "profile": PROFILE_TINYSA,
+                    "model": tiny["model"],
+                    "kind": tiny["kind"],
+                    "firmware": tiny["firmware"],
+                    "family": "tinysa",
+                }
+        if identity is None:
+            raise IdentifyError(mismatch_message(self._profile, None, version, info))
+        return identity, version, info
+
+    def _accept_or_refuse(self, identity: dict[str, str], version: str, info: str) -> None:
+        if identity["profile"] != self._profile:
+            raise IdentifyError(mismatch_message(self._profile, identity, version, info))
+
+    def _nanovna_marker_command(
+        self,
+        marker_id: int,
+        lowered: str,
+        action_text: str,
+        value: int | float | str | None,
+    ) -> str:
+        if lowered in {"on", "off"}:
+            return f"marker {marker_id} {lowered}"
+        if lowered == "index":
+            if value is None or not str(value).isdigit():
+                raise TinySAError("Moving a marker by index needs a point index.")
+            return f"marker {marker_id} {int(value)}"
+        if action_text.isdigit() and parse_frequency_hz(action_text) is None:
+            return f"marker {marker_id} {int(action_text)}"
+        raise TinySAError(unsupported(self._profile, "set_marker with peak or a frequency"))
 
     def _write(self, permission: str, command: str) -> str:
         if not self._write_permissions.get(permission):
@@ -379,13 +545,39 @@ class AnalyzerSession:
                 "Turn that permission on from the TinySAMCP page before an AI can change this setting. "
                 "Nothing was sent to the radio."
             )
-        if not is_write_command(command):
-            raise TinySAError(f"Refusing to send a command that can change settings: {command}")
+        family = self._family()
+        if not is_write_command(command, self._profile, family):
+            raise TinySAError(
+                unsupported(self._profile, permission)
+                if self._profile in NANOVNA_PROFILES
+                else f"Refusing to send a command that can change settings: {command}"
+            )
         return self._require().command(command, write_permitted=True)
+
+    def _require_tinysa(self, tool: str) -> None:
+        self._require_connected()
+        if self._profile != PROFILE_TINYSA:
+            raise TinySAError(unsupported(self._profile, tool))
+
+    def _require_connected(self) -> None:
+        if self._link is None:
+            raise NotConnectedError("No device is connected. Connect first.")
+
+    def _family(self) -> str:
+        if self._identity and self._identity.get("family"):
+            return self._identity["family"]
+        return self._family_for_profile()
+
+    def _family_for_profile(self) -> str:
+        if self._profile == PROFILE_TINYSA:
+            return "tinysa"
+        if self._profile == PROFILE_FACTORY:
+            return "factory"
+        return "dislord"
 
     def _require(self) -> SerialLink:
         if self._link is None:
-            raise NotConnectedError("No tinySA is connected. Connect first.")
+            raise NotConnectedError("No device is connected. Connect first.")
         return self._link
 
     def _safe_ports(self) -> list[SerialPortInfo]:
@@ -414,6 +606,15 @@ def _frequency_arg(value: int | float | str, label: str) -> str:
         return format_frequency_token(value)
     except ValueError as exc:
         raise TinySAError(f"Invalid sweep {label} frequency: {value}") from exc
+
+
+def _plain_hz_token(token: str) -> str:
+    parsed = parse_frequency_hz(token)
+    if parsed is None:
+        raise TinySAError(f"Invalid sweep frequency: {token}")
+    if parsed == int(parsed):
+        return str(int(parsed))
+    return str(parsed)
 
 
 def _rbw_arg(value: str | int | float) -> str:

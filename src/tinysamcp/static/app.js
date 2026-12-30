@@ -1,6 +1,7 @@
 const statusLine = document.getElementById("statusLine");
 const detail = document.getElementById("detail");
 const portSelect = document.getElementById("portSelect");
+const deviceSelect = document.getElementById("deviceSelect");
 const errorBox = document.getElementById("error");
 const connectBtn = document.getElementById("connectBtn");
 const disconnectBtn = document.getElementById("disconnectBtn");
@@ -32,7 +33,7 @@ function fillPorts(ports, selected) {
   for (const port of ports) {
     const option = document.createElement("option");
     option.value = port.device;
-    const tag = port.likely_tinysa ? "likely tinySA" : "serial";
+    const tag = port.likely_analyzer || port.likely_tinysa ? "likely analyzer" : "serial";
     option.textContent = `${port.device} (${tag})`;
     if (selected && selected === port.device) option.selected = true;
     portSelect.appendChild(option);
@@ -110,6 +111,7 @@ function renderStatus(status) {
   statusLine.textContent = status.message;
   statusLine.className = "status " + (status.connected ? "ok" : "idle");
   fillPorts(status.ports || [], status.port);
+  fillDevice(status);
   connectBtn.disabled = status.connected;
   disconnectBtn.disabled = !status.connected;
   readTraceBtn.disabled = !status.connected;
@@ -124,7 +126,44 @@ function renderStatus(status) {
     document.getElementById("deviceModel").textContent = "—";
     document.getElementById("deviceFw").textContent = "Firmware —";
     document.getElementById("deviceBat").textContent = "Battery —";
-    detail.textContent = "Plug in the analyzer, close any other program using the USB port, then connect.";
+    detail.textContent = "Choose the device firmware, plug in the analyzer, close any other program using the USB port, then connect.";
+  }
+}
+
+function fillDevice(status) {
+  const profiles = status.device_profiles || [];
+  if (profiles.length) {
+    deviceSelect.innerHTML = "<legend>Device</legend>";
+    for (const profile of profiles) {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "deviceProfile";
+      input.value = profile.id;
+      input.checked = profile.id === (status.selected_profile || "tinysa");
+      input.disabled = Boolean(status.connected);
+      input.addEventListener("change", () => chooseDevice(profile.id));
+      label.appendChild(input);
+      label.appendChild(document.createTextNode(" " + profile.label));
+      deviceSelect.appendChild(label);
+    }
+  }
+  const selected = status.selected_device || "tinySA / tinySA Ultra";
+  document.getElementById("selectedDevice").textContent = "Selected device: " + selected;
+}
+
+async function chooseDevice(profile) {
+  showError("");
+  try {
+    await api("/api/device-profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profile }),
+    });
+    await refresh();
+  } catch (err) {
+    showError(err.message);
+    await refresh().catch(() => {});
   }
 }
 
@@ -134,6 +173,9 @@ async function refresh() {
 }
 
 document.getElementById("refreshPorts").onclick = () => refresh().catch(err => showError(err.message));
+deviceSelect.querySelectorAll("input[name=deviceProfile]").forEach(input => {
+  input.addEventListener("change", () => chooseDevice(input.value));
+});
 connectBtn.onclick = async () => {
   showError("");
   try {

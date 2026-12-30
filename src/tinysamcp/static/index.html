@@ -10,18 +10,26 @@
   <header>
     <div>
       <h1>TinySAMCP</h1>
-      <p class="sub">USB link for a tinySA or tinySA Ultra, with MCP tools for an AI client. Write tools stay off until you enable them here.</p>
+      <p class="sub">USB link for a tinySA, tinySA Ultra, or a selected NanoVNA firmware, with MCP tools for an AI client. Write tools stay off until you enable them here.</p>
     </div>
-    <p class="credit">Inspired by Coffee and Ham Radios and TheSmokinApe. TinySApe Companion is by TheSmokinApe.</p>
+    <p class="credit">Inspired by Coffee and Ham Radios and TheSmokinApe. Credits: TheSmokinApe, HamRadioDude, DiSlord, and Erik Kaashoek.</p>
   </header>
   <main>
     <section class="card status-card">
       <p class="label">Connection</p>
-      <p id="statusLine" class="status">No tinySA is connected. Ready to connect.</p>
-      <p id="detail" class="muted">Plug in the analyzer, close any other program using the USB port, then connect.</p>
+      <p id="statusLine" class="status">No device is connected. Selected device: tinySA / tinySA Ultra. Ready to connect.</p>
+      <p id="selectedDevice" class="muted">Selected device: tinySA / tinySA Ultra</p>
+      <p id="detail" class="muted">Choose the device firmware, plug in the analyzer, close any other program using the USB port, then connect.</p>
     </section>
 
     <section class="card">
+      <fieldset id="deviceSelect" class="devices">
+        <legend>Device</legend>
+        <label><input type="radio" name="deviceProfile" value="tinysa" checked> tinySA / tinySA Ultra</label>
+        <label><input type="radio" name="deviceProfile" value="nanovna-factory"> NanoVNA (Factory Firmware)</label>
+        <label><input type="radio" name="deviceProfile" value="nanovna-dipstick"> NanoVNA (DipStick / DipStick Lite)</label>
+        <label><input type="radio" name="deviceProfile" value="nanovna-nanovnape"> NanoVNA (NanoVNApe)</label>
+      </fieldset>
       <div class="row">
         <label for="portSelect">Serial port</label>
         <select id="portSelect"></select>
@@ -63,7 +71,7 @@
 
     <section class="card">
       <p class="label">Last trace</p>
-      <p id="traceSummary" class="muted">Connect a tinySA, then read a trace from the page or from an AI client.</p>
+      <p id="traceSummary" class="muted">Connect the selected device, then read a trace from the page or from an AI client.</p>
       <button id="readTraceBtn" type="button" disabled>Read live trace</button>
       <pre id="traceDump" hidden></pre>
     </section>

@@ -45,7 +45,8 @@ def test_mcp_lists_read_tools():
                 assert annotations.read_only_hint is False
             status = await client.call_tool("connection_status", {})
             text = status.content[0].text
-            assert "No tinySA is connected" in text
+            assert "No device is connected" in text
+            assert "tinySA / tinySA Ultra" in text
             assert "Ready to connect" in text
             assert '"set_sweep": false' in text
             assert '"writes_enabled": false' in text

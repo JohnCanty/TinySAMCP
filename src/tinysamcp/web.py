@@ -96,6 +96,13 @@ def create_app(session: AnalyzerSession | None = None):
     def disconnect(body: dict[str, Any]) -> dict[str, Any]:
         return session.disconnect()
 
+    def select_device(body: dict[str, Any]) -> dict[str, Any]:
+        profile = body.get("profile")
+        if not profile:
+            raise TinySAError("Pass a device profile.")
+        return session.set_device_profile(str(profile))
+
+    mcp.custom_route("/api/device-profile", methods=["POST"])(api(select_device))
     mcp.custom_route("/api/connect", methods=["POST"])(api(connect))
     mcp.custom_route("/api/disconnect", methods=["POST"])(api(disconnect))
     mcp.custom_route("/api/permissions", methods=["GET"])(

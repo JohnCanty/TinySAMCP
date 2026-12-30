@@ -16,6 +16,7 @@ class SerialPortInfo:
     pid: int | None
     serial_number: str | None
     likely_tinysa: bool
+    likely_analyzer: bool
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -38,15 +39,17 @@ def list_serial_ports() -> list[SerialPortInfo]:
                 pid=pid,
                 serial_number=port.serial_number,
                 likely_tinysa=looks_like_tinysa_port(vid, pid, description),
+                likely_analyzer=looks_like_tinysa_port(vid, pid, description)
+                or "nanovna" in description.lower(),
             )
         )
-    found.sort(key=lambda item: (not item.likely_tinysa, item.device))
+    found.sort(key=lambda item: (not item.likely_analyzer, item.device))
     return found
 
 
 def preferred_port(ports: list[SerialPortInfo] | None = None) -> str | None:
     ports = ports if ports is not None else list_serial_ports()
     for port in ports:
-        if port.likely_tinysa:
+        if port.likely_analyzer:
             return port.device
     return None
