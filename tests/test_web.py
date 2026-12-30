@@ -36,6 +36,11 @@ def test_page_reports_ready_without_radio():
         assert logo.status_code == 200
         assert logo.headers["content-type"].startswith("image/png")
         assert logo.content[:8] == b"\x89PNG\r\n\x1a\n"
+        gray_logo = client.get("/static/ni6v-logo-grayscale.png")
+        assert gray_logo.status_code == 200
+        assert gray_logo.headers["content-type"].startswith("image/png")
+        assert gray_logo.content[:8] == b"\x89PNG\r\n\x1a\n"
+        assert "/static/ni6v-logo-grayscale.png" in page.text
         css = client.get("/static/style.css")
         assert css.status_code == 200
         assert 'data-theme="grayscale"' in css.text
