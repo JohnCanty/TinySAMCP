@@ -155,6 +155,14 @@ def create_app(session: AnalyzerSession | None = None):
     mcp.custom_route("/api/pause", methods=["POST"])(api(lambda body: session.pause_sweep()))
     mcp.custom_route("/api/resume", methods=["POST"])(api(lambda body: session.resume_sweep()))
 
+    def nanovna_write(body: dict[str, Any]) -> dict[str, Any]:
+        name = body.get("name")
+        if not name:
+            raise TinySAError("Pass a NanoVNA write name.")
+        return session.run_nanovna_write(str(name), str(body.get("arguments") or ""))
+
+    mcp.custom_route("/api/nanovna-write", methods=["POST"])(api(nanovna_write))
+
     mcp.custom_route("/api/tools", methods=["GET"])(api(lambda request: session.listed_commands()))
 
     app = mcp.streamable_http_app()

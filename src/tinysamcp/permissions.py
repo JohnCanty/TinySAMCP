@@ -35,7 +35,16 @@ WRITE_TOOLS: tuple[dict[str, str], ...] = (
     },
 )
 
-WRITE_TOOL_NAMES = tuple(item["name"] for item in WRITE_TOOLS)
+def _nanovna_write_tools() -> tuple[dict[str, str], ...]:
+    from tinysamcp.nanovna_writes import _WRITE_SPECS
+
+    return _WRITE_SPECS
+
+
+WRITE_TOOL_NAMES = tuple(item["name"] for item in WRITE_TOOLS) + tuple(
+    item["name"] for item in _nanovna_write_tools()
+)
+TINYSA_WRITE_NAMES = tuple(item["name"] for item in WRITE_TOOLS)
 
 
 def default_write_permissions() -> dict[str, bool]:
@@ -43,7 +52,7 @@ def default_write_permissions() -> dict[str, bool]:
 
 
 def permission_label(name: str) -> str:
-    for item in WRITE_TOOLS:
+    for item in WRITE_TOOLS + _nanovna_write_tools():
         if item["name"] == name:
             return item["label"]
     return name

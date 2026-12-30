@@ -126,6 +126,7 @@ Use absolute paths. Restart the client after editing its config.
 | `set_trace_settings` | tinySA only (`trace …`) |
 | `pause_sweep` | Pause the sweep (`pause`) |
 | `resume_sweep` | Resume the sweep (`resume`) |
+| NanoVNA write tools | One tool per confirmed text write on the selected firmware. The tool name is the firmware command. Each needs its own permission. |
 
 ## USB console commands
 
@@ -158,6 +159,13 @@ The service starts read-only. Each write tool has its own permission, and every 
 - `set_trace_settings`
 - `pause_sweep`
 - `resume_sweep`
+- each confirmed NanoVNA text write shown for the selected firmware, named after that firmware command
+
+Factory Firmware writes include `freq`, `offset`, `dac`, `bandwidth`, `port`, `gain`, `power`, `sample`, `scan`, `cal`, `save`, `recall`, `trace`, `edelay`, `transform`, `threshold`, `color`, `vbat_offset`, `saveconfig`, `clearconfig`, and `reset`. DipStick and NanoVNApe writes follow the NanoVNA-D console for that board. A command one board does not register stays off the list until that board is identified. Factory Firmware does not show NanoVNA-D-only writes such as `refresh`, `sd_delete`, or `time`.
+
+`scan` is a write with its own permission. Reads still use `frequencies` and `data`, not `scan`. Destructive writes `reset`, `clearconfig`, and `sd_delete` stay off until enabled. `clearconfig` is sent only with the key `1234`.
+
+Commands left out because the text console cannot use them, or the default build does not register them, include `capture`, `scan_bin`, `sd_read`, `touchcal`, `touchtest`, and `usart`. The NanoRFE NanoVNA V2 binary register protocol is not used.
 
 On the status page, turn one permission on, use **Enable all**, or use **Disable all**. The page shows which write tools are currently allowed. `connection_status` reports the same permission state. A disabled write tool returns an error and sends nothing to the radio. Restarting the service turns every write permission off again.
 

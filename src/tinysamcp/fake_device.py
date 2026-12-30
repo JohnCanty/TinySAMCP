@@ -487,7 +487,22 @@ class FakeNanoVNA:
             self.paused = False
             return ""
         if cmd == "scan":
-            return "scan refused by fake read path\r\n"
+            return ""
+        if cmd in {
+            "reset", "freq", "offset", "dac", "saveconfig", "clearconfig",
+            "bandwidth", "port", "gain", "power", "sample", "cal", "save",
+            "recall", "edelay", "vbat_offset", "transform", "threshold",
+            "color", "time", "sd_delete", "dump", "s21offset", "measure",
+            "refresh", "touch", "release", "tcxo", "smooth", "config",
+            "usart_cfg", "msg", "stat", "sd_list",
+        }:
+            if len(parts) == 1 and cmd in {
+                "dac", "threshold", "vbat_offset", "edelay", "cal", "color",
+                "bandwidth", "power", "offset", "tcxo", "time", "smooth",
+                "usart_cfg", "s21offset", "dump", "stat", "sd_list",
+            }:
+                return f"{cmd} read\r\n"
+            return ""
         return f"{cmd}?\r\n"
 
     def _sweep_command(self, parts: list[str]) -> str:
@@ -508,7 +523,10 @@ class FakeNanoVNA:
     def _marker_command(self, parts: list[str]) -> str:
         if len(parts) == 1:
             return "1 2 150000000\r\n"
-        if len(parts) == 3 and parts[1] in {"1", "2", "3", "4"}:
+        limit = 4 if self.banner["family"] == "factory" else 8
+        if parts[0:1] == ["marker"] and len(parts) == 2 and parts[1] in {"on", "off"}:
+            return ""
+        if len(parts) == 3 and parts[1].isdigit() and 1 <= int(parts[1]) <= limit:
             return ""
         return "marker [n] [on|off|{index}]\r\n"
 

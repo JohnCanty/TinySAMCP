@@ -47,9 +47,14 @@ def test_factory_selection_does_not_return_tinysa_only_commands():
         assert "data 1" in commands
         assert "sweep {start} {stop}" in commands
         assert "refresh off" not in commands
-        assert "scan" not in commands
+        assert "scan {start} {stop} [points] [outmask]" in commands
         write_names = [item["name"] for item in selected.json()["write_tools"]]
-        assert write_names == ["set_sweep", "set_marker", "pause_sweep", "resume_sweep"]
+        assert write_names[:4] == ["set_sweep", "set_marker", "pause_sweep", "resume_sweep"]
+        assert "freq" in write_names
+        assert "dac" in write_names
+        assert "refresh" not in write_names
+        assert "sd_delete" not in write_names
+        assert "time" not in write_names
         assert "set_rbw" not in selected.json()["write_permissions"]
         assert "set_trace_settings" not in selected.json()["write_permissions"]
         assert all(enabled is False for enabled in selected.json()["write_permissions"].values())
@@ -102,12 +107,11 @@ def test_tools_reload_follows_selection_before_connect():
         ape = client.get("/api/tools").json()
         assert ape["profile"] == "nanovna-nanovnape"
         status = client.get("/api/status").json()
-        assert [item["name"] for item in status["write_tools"]] == [
-            "set_sweep",
-            "set_marker",
-            "pause_sweep",
-            "resume_sweep",
-        ]
+        ape_writes = [item["name"] for item in status["write_tools"]]
+        assert ape_writes[:4] == ["set_sweep", "set_marker", "pause_sweep", "resume_sweep"]
+        assert "freq" in ape_writes
+        assert "sd_delete" not in ape_writes
+        assert "dac" not in ape_writes
         script = client.get("/static/app.js").text
         assert "loadTools()" in script
         assert "chooseDevice" in script
@@ -151,10 +155,8 @@ def test_nanovna_write_permission_stays_off_and_tinysa_only_write_is_rejected():
     assert permissions
     assert all(enabled is False for enabled in permissions.values())
     assert "set_rbw" not in session.write_permissions()["write_permissions"]
-    assert [item["name"] for item in session.write_permissions()["write_tools"]] == [
-        "set_sweep",
-        "set_marker",
-        "pause_sweep",
-        "resume_sweep",
-    ]
+    factory_writes = [item["name"] for item in session.write_permissions()["write_tools"]]
+    assert factory_writes[:4] == ["set_sweep", "set_marker", "pause_sweep", "resume_sweep"]
+    assert "clearconfig" in factory_writes
+    assert "refresh" not in factory_writes
     assert session.write_permissions()["write_permissions"]["set_sweep"] is False
