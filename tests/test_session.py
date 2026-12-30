@@ -7,6 +7,9 @@ def test_status_without_radio(session: AnalyzerSession):
     assert snap["connected"] is False
     assert snap["ready"] is True
     assert snap["message"] == "No tinySA is connected. Ready to connect."
+    assert snap["writes_enabled"] is False
+    assert snap["write_permissions"]
+    assert all(enabled is False for enabled in snap["write_permissions"].values())
 
 
 def test_connect_identify_and_read_trace(session: AnalyzerSession, fake_tinysa):

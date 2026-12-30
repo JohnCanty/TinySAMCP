@@ -1,4 +1,4 @@
-"""MCP tools an AI can call to inspect a tinySA."""
+"""MCP tools an AI can call to inspect a tinySA and, when permitted, change settings."""
 
 from __future__ import annotations
 
@@ -17,14 +17,16 @@ from tinysamcp.session import SESSION, AnalyzerSession
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False, idempotent_hint=True)
 CONNECT = ToolAnnotations(read_only_hint=False, open_world_hint=False, idempotent_hint=True)
+WRITE = ToolAnnotations(read_only_hint=False, open_world_hint=False, idempotent_hint=False)
 
 INSTRUCTIONS = """
 TinySAMCP talks to a tinySA or tinySA Ultra over USB serial.
 Call connection_status first. If nothing is connected, call list_serial_ports,
 then connect. Read tools do not change sweep, frequency, attenuation, or trace
 settings. connect only opens the port, turns off leftover screen-push from other
-apps, and identifies the analyzer. There is no tool that writes measurement
-settings.
+apps, and identifies the analyzer. Write tools start disabled. They change the
+radio only after the user turns that permission on from the TinySAMCP page.
+connection_status reports which write permissions are on.
 """.strip()
 
 
@@ -32,7 +34,7 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
     mcp = MCPServer(
         "TinySAMCP",
         title="TinySAMCP",
-        description="Read a tinySA or tinySA Ultra over USB through MCP.",
+        description="Read a tinySA or tinySA Ultra over USB through MCP, and change settings only after the user enables each write permission.",
         instructions=INSTRUCTIONS,
         version=__version__,
         log_level="WARNING",
@@ -54,7 +56,7 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
 
     @mcp.tool(annotations=READ)
     def connection_status() -> str:
-        """Report whether a tinySA is connected and list serial ports."""
+        """Report connection state, serial ports, and which write permissions are on."""
         return dumps(run("snapshot"))
 
     @mcp.tool(annotations=READ)
@@ -136,6 +138,77 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
     def list_device_commands() -> str:
         """Ask the analyzer for its help text listing firmware commands."""
         return dumps(run("list_device_commands"))
+
+    @mcp.tool(annotations=WRITE)
+    def set_sweep(
+        start: Annotated[
+            str | float,
+            Field(description="Sweep start frequency in Hz, or a tinySA token such as 100M."),
+        ],
+        stop: Annotated[
+            str | float,
+            Field(description="Sweep stop frequency in Hz, or a tinySA token such as 200M."),
+        ],
+        points: Annotated[
+            int | None,
+            Field(description="Optional sweep point count.", ge=1, le=450),
+        ] = None,
+    ) -> str:
+        """Set sweep start, stop, and optional point count. Needs the set_sweep permission."""
+        return dumps(run("set_sweep", start, stop, points))
+
+    @mcp.tool(annotations=WRITE)
+    def set_rbw(
+        value: Annotated[
+            str | float,
+            Field(description="RBW in kHz, or auto."),
+        ],
+    ) -> str:
+        """Set resolution bandwidth, including auto. Needs the set_rbw permission."""
+        return dumps(run("set_rbw", value))
+
+    @mcp.tool(annotations=WRITE)
+    def set_marker(
+        marker_id: Annotated[int, Field(description="Marker number 1 to 4.", ge=1, le=4)],
+        action: Annotated[
+            str,
+            Field(description="on, off, peak, frequency, index, a frequency token, or a point index."),
+        ],
+        value: Annotated[
+            str | float | None,
+            Field(description="Frequency or point index when action is frequency or index."),
+        ] = None,
+    ) -> str:
+        """Set or move a marker with the firmware marker command. Needs the set_marker permission."""
+        return dumps(run("set_marker", marker_id, action, value))
+
+    @mcp.tool(annotations=WRITE)
+    def set_trace_settings(
+        unit: Annotated[
+            str | None,
+            Field(description="Trace unit: dBm, dBmV, dBuV, RAW, V, Vpp, W, or dBV."),
+        ] = None,
+        scale: Annotated[
+            str | float | None,
+            Field(description="Trace scale value, or auto."),
+        ] = None,
+        reflevel: Annotated[
+            str | float | None,
+            Field(description="Reference level, or auto."),
+        ] = None,
+    ) -> str:
+        """Set trace unit, scale, or reference level. Needs the set_trace_settings permission."""
+        return dumps(run("set_trace_settings", unit, scale, reflevel))
+
+    @mcp.tool(annotations=WRITE)
+    def pause_sweep() -> str:
+        """Pause the sweep. Needs the pause_sweep permission."""
+        return dumps(run("pause_sweep"))
+
+    @mcp.tool(annotations=WRITE)
+    def resume_sweep() -> str:
+        """Resume the sweep. Needs the resume_sweep permission."""
+        return dumps(run("resume_sweep"))
 
     return mcp
 

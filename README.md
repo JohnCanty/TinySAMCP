@@ -2,7 +2,7 @@
 
 TinySAMCP is a local Linux service that connects a **tinySA** or **tinySA Ultra** over USB and lets an AI use it through the [Model Context Protocol](https://modelcontextprotocol.io). A small status page shows whether the analyzer is connected.
 
-The tools are read-oriented. An AI can connect, identify the radio, and read traces, sweep data, and device info. There is no MCP tool that changes frequency, attenuation, or other measurement settings.
+Read tools stay available. Write tools can change sweep, RBW, markers, trace settings, and pause or resume, but every write permission starts **off**. An AI cannot change a setting until you enable that permission on the status page.
 
 ## Credits
 
@@ -41,7 +41,7 @@ or:
 .venv/bin/tinysamcp serve --host 127.0.0.1 --port 8765
 ```
 
-Then open [http://127.0.0.1:8765/](http://127.0.0.1:8765/). With no radio attached the page reports **No tinySA is connected. Ready to connect.**
+Then open [http://127.0.0.1:8765/](http://127.0.0.1:8765/). With no radio attached the page reports **No tinySA is connected. Ready to connect.** The write-permission list starts with every write tool off.
 
 The same process serves:
 
@@ -101,10 +101,31 @@ Use absolute paths. Restart the client after editing its config.
 | `read_markers` | Marker readout |
 | `read_battery` | Battery voltage |
 | `list_device_commands` | Firmware `help` text |
+| `set_sweep` | Set sweep start, stop, and optional point count (`sweep {start} {stop} [points]`) |
+| `set_rbw` | Set RBW in kHz, or `auto` (`rbw auto\|value`) |
+| `set_marker` | Set or move a marker (`marker {id} on\|off\|peak\|{freq}\|{index}`) |
+| `set_trace_settings` | Set trace unit, scale, or reference level (`trace …`) |
+| `pause_sweep` | Pause the sweep (`pause`) |
+| `resume_sweep` | Resume the sweep (`resume`) |
 
 `connect` does send `refresh off` so leftover remote-screen mode from other PC apps does not mix binary data into replies. That restores the console. It does not change the measurement.
 
-Reading `data` or `trace` can restart the analyzer's current sweep, which is how the firmware console works. Settings stay as they were.
+Reading `data` or `trace` can restart the analyzer's current sweep, which is how the firmware console works. Settings stay as they were unless a permitted write tool changes them.
+
+## Write permissions
+
+The service starts read-only. Each write tool has its own permission, and every permission starts off:
+
+- `set_sweep`
+- `set_rbw`
+- `set_marker`
+- `set_trace_settings`
+- `pause_sweep`
+- `resume_sweep`
+
+On the status page, turn one permission on, use **Enable all**, or use **Disable all**. The page shows which write tools are currently allowed. `connection_status` reports the same permission state. A disabled write tool returns an error and sends nothing to the radio. Restarting the service turns every write permission off again.
+
+Permissions live in the running service, so the page, JSON API, and MCP share one state. There is no MCP tool that turns a permission on.
 
 ## Tests
 
@@ -166,3 +187,4 @@ This repository's automated tests use the fake console. A live radio is still ne
 - Live `frequencies` / `data` reads during an actual sweep
 - Keypad-open and "Command timeout" behavior
 - Battery voltage and marker readouts on hardware
+- Live write commands (`sweep`, `rbw`, `marker`, `trace`, `pause`, `resume`) against current firmware

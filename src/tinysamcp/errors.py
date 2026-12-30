@@ -15,3 +15,7 @@ class DeviceTimeoutError(TinySAError):
 
 class IdentifyError(TinySAError):
     """Raised when the serial device is not a tinySA."""
+
+
+class WriteDisabledError(TinySAError):
+    """Raised when a write tool is used before the user enables its permission."""

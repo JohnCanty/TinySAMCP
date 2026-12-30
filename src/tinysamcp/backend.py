@@ -27,6 +27,28 @@ class Backend(Protocol):
     def read_markers(self) -> dict[str, Any]: ...
     def read_battery(self) -> dict[str, Any]: ...
     def list_device_commands(self) -> dict[str, Any]: ...
+    def write_permissions(self) -> dict[str, Any]: ...
+    def set_sweep(
+        self,
+        start: int | float | str,
+        stop: int | float | str,
+        points: int | None = None,
+    ) -> dict[str, Any]: ...
+    def set_rbw(self, value: str | int | float) -> dict[str, Any]: ...
+    def set_marker(
+        self,
+        marker_id: int,
+        action: str,
+        value: int | float | str | None = None,
+    ) -> dict[str, Any]: ...
+    def set_trace_settings(
+        self,
+        unit: str | None = None,
+        scale: str | float | None = None,
+        reflevel: str | float | None = None,
+    ) -> dict[str, Any]: ...
+    def pause_sweep(self) -> dict[str, Any]: ...
+    def resume_sweep(self) -> dict[str, Any]: ...
 
 
 DEFAULT_HOST = os.environ.get("TINYSAMCP_HOST", "127.0.0.1")
@@ -95,6 +117,55 @@ class RemoteBackend:
 
     def list_device_commands(self) -> dict[str, Any]:
         return self._get("/api/help")
+
+    def write_permissions(self) -> dict[str, Any]:
+        return self._get("/api/permissions")
+
+    def set_sweep(
+        self,
+        start: int | float | str,
+        stop: int | float | str,
+        points: int | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"start": start, "stop": stop}
+        if points is not None:
+            body["points"] = points
+        return self._post("/api/sweep", body)
+
+    def set_rbw(self, value: str | int | float) -> dict[str, Any]:
+        return self._post("/api/rbw", {"value": value})
+
+    def set_marker(
+        self,
+        marker_id: int,
+        action: str,
+        value: int | float | str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"id": marker_id, "action": action}
+        if value is not None:
+            body["value"] = value
+        return self._post("/api/markers", body)
+
+    def set_trace_settings(
+        self,
+        unit: str | None = None,
+        scale: str | float | None = None,
+        reflevel: str | float | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if unit is not None:
+            body["unit"] = unit
+        if scale is not None:
+            body["scale"] = scale
+        if reflevel is not None:
+            body["reflevel"] = reflevel
+        return self._post("/api/trace-settings", body)
+
+    def pause_sweep(self) -> dict[str, Any]:
+        return self._post("/api/pause", {})
+
+    def resume_sweep(self) -> dict[str, Any]:
+        return self._post("/api/resume", {})
 
     def _get(self, path: str) -> dict[str, Any]:
         return self._request("GET", path)

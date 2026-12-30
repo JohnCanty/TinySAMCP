@@ -17,6 +17,12 @@ def test_page_reports_ready_without_radio():
         names = [item["name"] for item in tools]
         assert "read_trace" in names
         assert "connect" in names
+        assert "set_sweep" in names
+        assert "Enable all" in page.text
+        assert "Disable all" in page.text
+        permissions = status["write_permissions"]
+        assert permissions
+        assert all(enabled is False for enabled in permissions.values())
 
 
 def test_web_connect_to_fake_device(fake_tinysa):

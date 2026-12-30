@@ -22,12 +22,33 @@ def test_mcp_lists_read_tools():
                 "connection_status",
             ):
                 assert expected in names
-            assert "pause" not in names
-            assert "set_sweep" not in names
+            for expected in (
+                "set_sweep",
+                "set_rbw",
+                "set_marker",
+                "set_trace_settings",
+                "pause_sweep",
+                "resume_sweep",
+            ):
+                assert expected in names
+            listed_by_name = {tool.name: tool for tool in listed.tools}
+            for write_name in (
+                "set_sweep",
+                "set_rbw",
+                "set_marker",
+                "set_trace_settings",
+                "pause_sweep",
+                "resume_sweep",
+            ):
+                annotations = listed_by_name[write_name].annotations
+                assert annotations is not None
+                assert annotations.read_only_hint is False
             status = await client.call_tool("connection_status", {})
             text = status.content[0].text
             assert "No tinySA is connected" in text
             assert "Ready to connect" in text
+            assert '"set_sweep": false' in text
+            assert '"writes_enabled": false' in text
 
     asyncio.run(run())
 

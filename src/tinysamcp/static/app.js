@@ -39,6 +39,73 @@ function fillPorts(ports, selected) {
   }
 }
 
+function renderWrites(status) {
+  const permissions = status.write_permissions || {};
+  const tools = status.write_tools || [];
+  const list = document.getElementById("writeList");
+  const summary = document.getElementById("writeSummary");
+  const allowed = tools.filter(tool => permissions[tool.name]).map(tool => tool.name);
+  if (!tools.length) {
+    summary.textContent = "Write permission state is not available yet.";
+  } else if (!allowed.length) {
+    summary.textContent = "All write tools are off. An AI cannot change a setting until you enable a permission.";
+  } else {
+    summary.textContent = "Allowed write tools: " + allowed.join(", ") + ".";
+  }
+  list.innerHTML = "";
+  for (const tool of tools) {
+    const on = Boolean(permissions[tool.name]);
+    const item = document.createElement("li");
+    const copy = document.createElement("div");
+    copy.className = "write-copy";
+    copy.innerHTML = `<strong>${tool.label}</strong><span class="muted">${tool.description} Tool: <code>${tool.name}</code></span>`;
+    const state = document.createElement("span");
+    state.className = "write-state " + (on ? "on" : "off");
+    state.textContent = on ? "Allowed" : "Off";
+    const toggle = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = on;
+    box.dataset.permission = tool.name;
+    box.addEventListener("change", () => setPermission(tool.name, box.checked));
+    toggle.appendChild(box);
+    toggle.appendChild(document.createTextNode(on ? "On" : "Off"));
+    item.appendChild(copy);
+    item.appendChild(state);
+    item.appendChild(toggle);
+    list.appendChild(item);
+  }
+}
+
+async function setPermission(name, enabled) {
+  showError("");
+  try {
+    await api("/api/permissions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, enabled }),
+    });
+    await refresh();
+  } catch (err) {
+    showError(err.message);
+    await refresh().catch(() => {});
+  }
+}
+
+async function setAllPermissions(enabled) {
+  showError("");
+  try {
+    await api("/api/permissions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ all: enabled }),
+    });
+    await refresh();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
 function renderStatus(status) {
   statusLine.textContent = status.message;
   statusLine.className = "status " + (status.connected ? "ok" : "idle");
@@ -46,10 +113,13 @@ function renderStatus(status) {
   connectBtn.disabled = status.connected;
   disconnectBtn.disabled = !status.connected;
   readTraceBtn.disabled = !status.connected;
+  renderWrites(status);
   if (status.connected && status.identity) {
     document.getElementById("deviceModel").textContent = status.identity.model;
     document.getElementById("deviceFw").textContent = "Firmware " + status.identity.firmware;
-    detail.textContent = "Connected on " + status.port + ". Measurement settings stay as they are on the analyzer.";
+    detail.textContent = status.writes_enabled
+      ? "Connected on " + status.port + ". Enabled write tools can change analyzer settings."
+      : "Connected on " + status.port + ". Measurement settings stay as they are until a write permission is enabled.";
   } else {
     document.getElementById("deviceModel").textContent = "—";
     document.getElementById("deviceFw").textContent = "Firmware —";
@@ -115,6 +185,8 @@ async function loadTools() {
   }
 }
 
+document.getElementById("enableAllWrites").onclick = () => setAllPermissions(true);
+document.getElementById("disableAllWrites").onclick = () => setAllPermissions(false);
 document.getElementById("mcpUrl").textContent = `${location.origin}/mcp`;
 refresh().catch(err => showError(err.message));
 loadTools().catch(err => showError(err.message));

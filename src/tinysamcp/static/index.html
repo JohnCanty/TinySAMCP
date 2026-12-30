@@ -10,7 +10,7 @@
   <header>
     <div>
       <h1>TinySAMCP</h1>
-      <p class="sub">USB link for a tinySA or tinySA Ultra, with MCP tools for an AI client.</p>
+      <p class="sub">USB link for a tinySA or tinySA Ultra, with MCP tools for an AI client. Write tools stay off until you enable them here.</p>
     </div>
     <p class="credit">Inspired by Coffee and Ham Radios and TheSmokinApe. TinySApe Companion is by TheSmokinApe.</p>
   </header>
@@ -44,6 +44,16 @@
         <p>HTTP: <code id="mcpUrl">http://127.0.0.1:8765/mcp</code></p>
         <p class="muted">Or launch <code>tinysamcp mcp</code> from an MCP client. If this page is already running, that command attaches to this service so both share one USB connection.</p>
       </article>
+    </section>
+
+    <section class="card">
+      <p class="label">Write permissions</p>
+      <p id="writeSummary" class="muted">Every write tool starts off. An AI cannot change a setting until you enable that permission.</p>
+      <div class="row write-actions">
+        <button id="enableAllWrites" type="button">Enable all</button>
+        <button id="disableAllWrites" type="button">Disable all</button>
+      </div>
+      <ul id="writeList" class="writes"></ul>
     </section>
 
     <section class="card">
