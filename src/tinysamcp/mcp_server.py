@@ -172,7 +172,7 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
 
     @mcp.tool(annotations=WRITE)
     def set_marker(
-        marker_id: Annotated[int, Field(description="Marker number 1 to 4.", ge=1, le=4)],
+        marker_id: Annotated[int, Field(description="Marker number. tinySA and factory NanoVNA use 1 to 4. NanoVNA-D firmware uses 1 to 8.", ge=1, le=8)],
         action: Annotated[
             str,
             Field(description="on, off, peak, frequency, index, a frequency token, or a point index."),
@@ -213,7 +213,28 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
         """Resume the sweep. Needs the resume_sweep permission."""
         return dumps(run("resume_sweep"))
 
+    from tinysamcp.nanovna_writes import _WRITE_SPECS
+
+    for spec in _WRITE_SPECS:
+        _register_nanovna_write(mcp, run, spec["name"], spec["description"])
+
     return mcp
+
+
+def _register_nanovna_write(mcp: MCPServer, run: Any, name: str, description: str) -> None:
+    @mcp.tool(name=name, annotations=WRITE)
+    def nanovna_write(
+        arguments: Annotated[
+            str,
+            Field(description="Firmware arguments for this write, without the command name."),
+        ] = "",
+    ) -> str:
+        return dumps(run("run_nanovna_write", name, arguments))
+
+    nanovna_write.__doc__ = (
+        f"{description} Needs the {name} permission. "
+        "Sends nothing when that permission is off or this firmware does not have the command."
+    )
 
 
 def run_stdio(session: AnalyzerSession | None = None) -> None:

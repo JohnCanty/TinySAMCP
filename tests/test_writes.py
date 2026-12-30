@@ -5,7 +5,7 @@ from mcp import Client
 
 from tinysamcp.errors import TinySAError, WriteDisabledError
 from tinysamcp.mcp_server import build_mcp
-from tinysamcp.permissions import WRITE_TOOL_NAMES
+from tinysamcp.permissions import TINYSA_WRITE_NAMES
 from tinysamcp.session import AnalyzerSession
 from starlette.testclient import TestClient
 from tinysamcp.web import create_app
@@ -13,7 +13,7 @@ from tinysamcp.web import create_app
 
 def test_default_write_permissions_are_off(session: AnalyzerSession):
     permissions = session.write_permissions()["write_permissions"]
-    assert set(permissions) == set(WRITE_TOOL_NAMES)
+    assert set(permissions) == set(TINYSA_WRITE_NAMES)
     assert all(enabled is False for enabled in permissions.values())
 
 

@@ -49,6 +49,7 @@ class Backend(Protocol):
     ) -> dict[str, Any]: ...
     def pause_sweep(self) -> dict[str, Any]: ...
     def resume_sweep(self) -> dict[str, Any]: ...
+    def run_nanovna_write(self, name: str, arguments: str = "") -> dict[str, Any]: ...
 
 
 DEFAULT_HOST = os.environ.get("TINYSAMCP_HOST", "127.0.0.1")
@@ -166,6 +167,9 @@ class RemoteBackend:
 
     def resume_sweep(self) -> dict[str, Any]:
         return self._post("/api/resume", {})
+
+    def run_nanovna_write(self, name: str, arguments: str = "") -> dict[str, Any]:
+        return self._post("/api/nanovna-write", {"name": name, "arguments": arguments})
 
     def _get(self, path: str) -> dict[str, Any]:
         return self._request("GET", path)

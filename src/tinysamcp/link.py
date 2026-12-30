@@ -35,11 +35,13 @@ class SerialLink:
         timeout: float = 2.0,
         profile: str = "tinysa",
         family: str = "tinysa",
+        board: str | None = None,
     ) -> None:
         self.port = port
         self.timeout = timeout
         self.profile = profile
         self.family = family
+        self.board = board
         self._lock = threading.Lock()
         self._pending = bytearray()
 
@@ -60,9 +62,9 @@ class SerialLink:
         write_permitted: bool = False,
     ) -> str:
         command = command.strip()
-        if command_allowed(command, self.profile):
+        if command_allowed(command, self.profile, self.family, self.board):
             pass
-        elif write_permitted and is_write_command(command, self.profile, self.family):
+        elif write_permitted and is_write_command(command, self.profile, self.family, self.board):
             pass
         else:
             raise TinySAError(f"Refusing to send a command that can change settings: {command}")

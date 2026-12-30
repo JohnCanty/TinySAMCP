@@ -151,42 +151,28 @@ def mismatch_message(selected: str, observed: dict[str, str] | None, version_tex
     )
 
 
-def nanovna_read_allowed(command: str) -> bool:
-    parts = command.strip().split()
-    if not parts:
-        return False
-    name = parts[0]
-    if name not in NANOVNA_READ_COMMANDS:
-        return False
-    if name == "data":
-        return len(parts) == 2 and parts[1] in {"0", "1"}
-    if name == "marker":
-        # ``marker`` with no arguments lists markers. ``marker n`` turns that marker on.
-        return len(parts) == 1
-    return len(parts) == 1
+def nanovna_read_allowed(
+    command: str,
+    profile: str = PROFILE_FACTORY,
+    family: str = "factory",
+    board: str | None = None,
+) -> bool:
+    from tinysamcp.nanovna_writes import console_for, read_allowed
+
+    return read_allowed(command, console_for(profile, family, board))
 
 
-def nanovna_write_allowed(command: str, family: str) -> bool:
-    parts = command.strip().split()
-    if not parts:
-        return False
-    name = parts[0]
-    if name in {"pause", "resume"}:
-        return len(parts) == 1
-    if name == "sweep":
-        if family == "factory":
-            if len(parts) != 3:
-                return False
-        elif len(parts) not in {3, 4}:
-            return False
-        return _plain_hz(parts[1]) and _plain_hz(parts[2]) and (
-            len(parts) == 3 or (parts[3].isdigit() and 1 <= int(parts[3]) <= 401)
-        )
-    if name == "marker":
-        if len(parts) != 3 or parts[1] not in {"1", "2", "3", "4"}:
-            return False
-        return parts[2].lower() in {"on", "off"} or parts[2].isdigit()
-    return False
+def nanovna_write_allowed(
+    command: str,
+    family: str,
+    profile: str | None = None,
+    board: str | None = None,
+) -> bool:
+    from tinysamcp.nanovna_writes import console_for, write_allowed
+
+    if profile is None:
+        profile = PROFILE_FACTORY if family == "factory" else PROFILE_DIPSTICK
+    return write_allowed(command, console_for(profile, family, board))
 
 
 def unsupported(profile_id: str, tool: str) -> str:
@@ -281,7 +267,11 @@ def default_family(profile_id: str) -> str:
     return "dislord"
 
 
-def command_catalog(profile_id: str, family: str | None = None) -> dict[str, Any]:
+def command_catalog(
+    profile_id: str,
+    family: str | None = None,
+    board: str | None = None,
+) -> dict[str, Any]:
     """Console commands and page tools for one selected firmware.
 
     Factory Firmware is listed with the factory console until a radio answers.
@@ -290,19 +280,25 @@ def command_catalog(profile_id: str, family: str | None = None) -> dict[str, Any
     """
     profile_id = require_profile(profile_id)
     family = family or default_family(profile_id)
-    commands = _commands_for(profile_id, family)
+    commands = _commands_for(profile_id, family, board)
     return {
         "profile": profile_id,
         "family": family,
+        "board": board,
         "label": profile_label(profile_id),
         "note": _catalog_note(profile_id, family),
         "commands": commands,
         "tools": _tools_for(profile_id, family, commands),
-        "write_tools": write_tools_for(profile_id, family),
+        "write_tools": write_tools_for(profile_id, family, board),
     }
 
 
-def write_tools_for(profile_id: str, family: str | None = None) -> list[dict[str, str]]:
+def write_tools_for(
+    profile_id: str,
+    family: str | None = None,
+    board: str | None = None,
+) -> list[dict[str, str]]:
+    from tinysamcp.nanovna_writes import console_for, nanovna_write_tools
     from tinysamcp.permissions import WRITE_TOOLS
 
     family = family or default_family(profile_id)
@@ -319,6 +315,8 @@ def write_tools_for(profile_id: str, family: str | None = None) -> list[dict[str
         if profile_id != PROFILE_TINYSA and item["name"] == "set_marker":
             row["description"] = "Turn a marker on or off, or move it to a point index."
         listed.append(row)
+    if profile_id != PROFILE_TINYSA:
+        listed.extend(nanovna_write_tools(console_for(profile_id, family, board)))
     return listed
 
 
@@ -347,10 +345,10 @@ def _catalog_note(profile_id: str, family: str) -> str:
     )
 
 
-def _commands_for(profile_id: str, family: str) -> list[dict[str, str]]:
+def _commands_for(profile_id: str, family: str, board: str | None = None) -> list[dict[str, str]]:
     if profile_id == PROFILE_TINYSA:
         return _tinysa_commands()
-    return _nanovna_commands(profile_id, family)
+    return _nanovna_commands(profile_id, family, board)
 
 
 def _tinysa_commands() -> list[dict[str, str]]:
@@ -383,7 +381,7 @@ def _tinysa_commands() -> list[dict[str, str]]:
     ]
 
 
-def _nanovna_commands(profile_id: str, family: str) -> list[dict[str, str]]:
+def _nanovna_commands(profile_id: str, family: str, board: str | None = None) -> list[dict[str, str]]:
     commands = [
         _entry(
             "version",
@@ -441,6 +439,9 @@ def _nanovna_commands(profile_id: str, family: str) -> list[dict[str, str]]:
             _entry("resume", "resume_sweep", "write", "Resume the sweep."),
         ]
     )
+    from tinysamcp.nanovna_writes import command_entries, console_for
+
+    commands.extend(command_entries(console_for(profile_id, family, board)))
     return commands
 
 
@@ -524,6 +525,18 @@ def _tools_for(profile_id: str, family: str, commands: list[dict[str, str]]) -> 
             if name not in seen:
                 tools.append({"name": name, "description": description})
                 seen.add(name)
+        for command in commands:
+            name = command["tool"]
+            if command["kind"] != "write" or name in seen:
+                continue
+            tools.append(
+                {
+                    "name": name,
+                    "description": command["description"],
+                    "command": command["command"],
+                }
+            )
+            seen.add(name)
     return tools
 
 

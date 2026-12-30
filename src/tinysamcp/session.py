@@ -61,7 +61,7 @@ class AnalyzerSession:
         with self._lock:
             ports = [port.as_dict() for port in self._safe_ports()]
             connected = self._link is not None
-            write_tools = write_tools_for(self._profile, self._family())
+            write_tools = write_tools_for(self._profile, self._family(), self._board())
             allowed_names = {item["name"] for item in write_tools}
             allowed = [
                 name
@@ -158,6 +158,9 @@ class AnalyzerSession:
                     self._accept_or_refuse(identity, version, info)
                 link.profile = self._profile
                 link.family = identity.get("family") or self._family_for_profile()
+                from tinysamcp.nanovna_writes import board_from_banner
+
+                link.board = board_from_banner(info, identity.get("kind") or "")
             except IdentifyError as exc:
                 self._close_quietly(link, serial_port)
                 self._last_error = str(exc)
@@ -189,6 +192,9 @@ class AnalyzerSession:
             self._accept_or_refuse(identity, version, info)
             self._identity = identity
             link.family = identity.get("family") or link.family
+            from tinysamcp.nanovna_writes import board_from_banner
+
+            link.board = board_from_banner(info, identity.get("kind") or "")
             return identity_payload(identity, self._port, version, info)
 
     def device_info(self) -> dict[str, Any]:
@@ -313,11 +319,11 @@ class AnalyzerSession:
 
     def listed_commands(self) -> dict[str, Any]:
         with self._lock:
-            return command_catalog(self._profile, self._family())
+            return command_catalog(self._profile, self._family(), self._board())
 
     def write_permissions(self) -> dict[str, Any]:
         with self._lock:
-            write_tools = write_tools_for(self._profile, self._family())
+            write_tools = write_tools_for(self._profile, self._family(), self._board())
             names = [item["name"] for item in write_tools]
             permissions = {name: bool(self._write_permissions.get(name)) for name in names}
             return {
@@ -335,7 +341,7 @@ class AnalyzerSession:
 
     def set_all_write_permissions(self, enabled: bool) -> dict[str, Any]:
         with self._lock:
-            allowed = {item["name"] for item in write_tools_for(self._profile, self._family())}
+            allowed = {item["name"] for item in write_tools_for(self._profile, self._family(), self._board())}
             for name in WRITE_TOOL_NAMES:
                 if name in allowed:
                     self._write_permissions[name] = bool(enabled)
@@ -353,8 +359,13 @@ class AnalyzerSession:
         stop_token = _frequency_arg(stop, "stop")
         command = f"sweep {start_token} {stop_token}"
         if points is not None:
-            if not isinstance(points, int) or isinstance(points, bool) or points < 1 or points > 450:
-                raise TinySAError("Sweep point count must be an integer from 1 to 450.")
+            point_max = 450
+            if self._profile in NANOVNA_PROFILES:
+                from tinysamcp.nanovna_writes import console_for, point_limit
+
+                point_max = point_limit(console_for(self._profile, self._family(), self._board()))
+            if not isinstance(points, int) or isinstance(points, bool) or points < 1 or points > point_max:
+                raise TinySAError(f"Sweep point count must be an integer from 1 to {point_max}.")
             command = f"{command} {points}"
         with self._lock:
             if self._profile in NANOVNA_PROFILES:
@@ -393,7 +404,13 @@ class AnalyzerSession:
         action: str,
         value: int | float | str | None = None,
     ) -> dict[str, Any]:
-        if marker_id not in {1, 2, 3, 4}:
+        if self._profile in NANOVNA_PROFILES:
+            from tinysamcp.nanovna_writes import console_for, marker_limit
+
+            limit = marker_limit(console_for(self._profile, self._family(), self._board()))
+            if marker_id not in range(1, limit + 1):
+                raise TinySAError(f"Marker id must be from 1 to {limit}.")
+        elif marker_id not in {1, 2, 3, 4}:
             raise TinySAError("Marker id must be 1, 2, 3, or 4.")
         action_text = str(action).strip()
         lowered = action_text.lower()
@@ -463,6 +480,31 @@ class AnalyzerSession:
             status["command"] = "pause"
             status["reply"] = reply
             return status
+
+    def run_nanovna_write(self, name: str, arguments: str = "") -> dict[str, Any]:
+        from tinysamcp.nanovna_writes import EXISTING_NANOVNA_WRITES, build_write, console_for
+
+        with self._lock:
+            if self._profile not in NANOVNA_PROFILES:
+                raise TinySAError(unsupported(self._profile, name))
+            console = console_for(self._profile, self._family(), self._board())
+            shown = {item["name"] for item in write_tools_for(self._profile, self._family(), self._board())}
+            if name in EXISTING_NANOVNA_WRITES or name not in shown:
+                raise TinySAError(unsupported(self._profile, name))
+            if not self._write_permissions.get(name):
+                label = permission_label(name)
+                raise WriteDisabledError(
+                    f"Write tool {name} ({label}) is off. "
+                    "Turn that permission on from the TinySAMCP page before an AI can change this setting. "
+                    "Nothing was sent to the radio."
+                )
+            self._require_connected()
+            try:
+                command = build_write(console, name, arguments or "")
+            except ValueError as exc:
+                raise TinySAError(f"{exc} Nothing was sent to the radio.") from exc
+            reply = self._write(name, command)
+            return {"command": command, "reply": reply, "port": self._port}
 
     def resume_sweep(self) -> dict[str, Any]:
         with self._lock:
@@ -568,7 +610,7 @@ class AnalyzerSession:
                 "Nothing was sent to the radio."
             )
         family = self._family()
-        if not is_write_command(command, self._profile, family):
+        if not is_write_command(command, self._profile, family, self._board()):
             raise TinySAError(
                 unsupported(self._profile, permission)
                 if self._profile in NANOVNA_PROFILES
@@ -589,6 +631,16 @@ class AnalyzerSession:
         if self._identity and self._identity.get("family"):
             return self._identity["family"]
         return self._family_for_profile()
+
+    def _board(self) -> str | None:
+        if self._link is not None and getattr(self._link, "board", None):
+            return self._link.board
+        if self._identity:
+            from tinysamcp.nanovna_writes import board_from_banner
+
+            info = ""
+            return board_from_banner(info, self._identity.get("kind") or "")
+        return None
 
     def _family_for_profile(self) -> str:
         if self._profile == PROFILE_TINYSA:
