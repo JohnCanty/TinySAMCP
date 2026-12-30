@@ -27,6 +27,21 @@ def test_page_reports_ready_without_radio():
         permissions = status["write_permissions"]
         assert permissions
         assert all(enabled is False for enabled in permissions.values())
+        assert "NI6V callsign logo" in page.text
+        assert "/static/ni6v-logo.png" in page.text
+        assert "Grayscale" in page.text
+        assert "NI6V colors" in page.text
+        assert "Inspired by Coffee and Ham Radios and TheSmokinApe" in page.text
+        logo = client.get("/static/ni6v-logo.png")
+        assert logo.status_code == 200
+        assert logo.headers["content-type"].startswith("image/png")
+        assert logo.content[:8] == b"\x89PNG\r\n\x1a\n"
+        css = client.get("/static/style.css")
+        assert css.status_code == 200
+        assert 'data-theme="grayscale"' in css.text
+        script = client.get("/static/app.js")
+        assert script.status_code == 200
+        assert "tinysamcp-theme" in script.text
 
 
 def test_web_connect_to_fake_device(fake_tinysa):

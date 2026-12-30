@@ -6,6 +6,21 @@ const errorBox = document.getElementById("error");
 const connectBtn = document.getElementById("connectBtn");
 const disconnectBtn = document.getElementById("disconnectBtn");
 const readTraceBtn = document.getElementById("readTraceBtn");
+const THEME_KEY = "tinysamcp-theme";
+
+function currentTheme() {
+  return document.documentElement.dataset.theme === "grayscale" ? "grayscale" : "logo";
+}
+
+function applyTheme(theme) {
+  const next = theme === "grayscale" ? "grayscale" : "logo";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem(THEME_KEY, next); } catch (err) {}
+  const logoBtn = document.getElementById("themeLogo");
+  const grayBtn = document.getElementById("themeGray");
+  if (logoBtn) logoBtn.setAttribute("aria-pressed", next === "logo" ? "true" : "false");
+  if (grayBtn) grayBtn.setAttribute("aria-pressed", next === "grayscale" ? "true" : "false");
+}
 
 function showError(message) {
   errorBox.hidden = !message;
@@ -229,6 +244,9 @@ async function loadTools() {
 
 document.getElementById("enableAllWrites").onclick = () => setAllPermissions(true);
 document.getElementById("disableAllWrites").onclick = () => setAllPermissions(false);
+document.getElementById("themeLogo").onclick = () => applyTheme("logo");
+document.getElementById("themeGray").onclick = () => applyTheme("grayscale");
+applyTheme(currentTheme());
 document.getElementById("mcpUrl").textContent = `${location.origin}/mcp`;
 refresh().catch(err => showError(err.message));
 loadTools().catch(err => showError(err.message));

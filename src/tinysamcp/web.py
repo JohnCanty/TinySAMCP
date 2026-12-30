@@ -59,6 +59,10 @@ def create_app(session: AnalyzerSession | None = None):
     async def script(request: Request) -> Response:
         return FileResponse(STATIC / "app.js", media_type="text/javascript")
 
+    @mcp.custom_route("/static/ni6v-logo.png", methods=["GET"])
+    async def callsign_logo(request: Request) -> Response:
+        return FileResponse(STATIC / "ni6v-logo.png", media_type="image/png")
+
     @mcp.custom_route("/api/health", methods=["GET"])
     async def health(request: Request) -> Response:
         return JSONResponse({"ok": True, "name": "TinySAMCP", "version": __version__})

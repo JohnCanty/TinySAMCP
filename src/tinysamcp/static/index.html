@@ -1,18 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="logo">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TinySAMCP</title>
   <link rel="stylesheet" href="/static/style.css">
+  <script>
+    try {
+      if (localStorage.getItem("tinysamcp-theme") === "grayscale") {
+        document.documentElement.dataset.theme = "grayscale";
+      }
+    } catch (err) {}
+  </script>
 </head>
 <body>
   <header>
-    <div>
-      <h1>TinySAMCP</h1>
-      <p class="sub">USB link for a tinySA, tinySA Ultra, or a selected NanoVNA firmware, with MCP tools for an AI client. Write tools stay off until you enable them here.</p>
+    <div class="brand">
+      <img class="callsign" src="/static/ni6v-logo.png" width="220" height="105" alt="NI6V callsign logo">
+      <div>
+        <h1>TinySAMCP</h1>
+        <p class="sub">USB link for a tinySA, tinySA Ultra, or a selected NanoVNA firmware, with MCP tools for an AI client. Write tools stay off until you enable them here.</p>
+      </div>
     </div>
-    <p class="credit">Inspired by Coffee and Ham Radios and TheSmokinApe. Credits: TheSmokinApe, HamRadioDude, DiSlord, and Erik Kaashoek.</p>
+    <div class="header-side">
+      <div class="theme-switch" role="group" aria-label="Page theme">
+        <button type="button" id="themeLogo" aria-pressed="true">NI6V colors</button>
+        <button type="button" id="themeGray" aria-pressed="false">Grayscale</button>
+      </div>
+      <p class="credit">Inspired by Coffee and Ham Radios and TheSmokinApe. Credits: TheSmokinApe, HamRadioDude, DiSlord, and Erik Kaashoek.</p>
+    </div>
   </header>
   <main>
     <section class="card status-card">
