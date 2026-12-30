@@ -26,6 +26,12 @@ main { padding: 20px 24px 40px; display: flex; flex-direction: column; gap: 16px
 .status.idle { color: var(--accent); }
 .label { margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.12em; font-size: 12px; color: var(--muted); }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.devices {
+  border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.devices legend { padding: 0 6px; color: var(--muted); }
+.devices label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 select, button {
   font: 600 14px var(--sans); color: var(--text); background: #12170f;
   border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
@@ -52,6 +58,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   header, main { padding-left: 14px; padding-right: 14px; }
   .status-card .status { font-size: 18px; }
   .writes li { align-items: flex-start; }
+  .devices label { align-items: flex-start; }
 }
 code, pre { font-family: var(--mono); }
 pre { white-space: pre-wrap; background: #10150e; padding: 10px; border-radius: 8px; }

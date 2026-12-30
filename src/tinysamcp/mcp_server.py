@@ -20,13 +20,16 @@ CONNECT = ToolAnnotations(read_only_hint=False, open_world_hint=False, idempoten
 WRITE = ToolAnnotations(read_only_hint=False, open_world_hint=False, idempotent_hint=False)
 
 INSTRUCTIONS = """
-TinySAMCP talks to a tinySA or tinySA Ultra over USB serial.
-Call connection_status first. If nothing is connected, call list_serial_ports,
-then connect. Read tools do not change sweep, frequency, attenuation, or trace
-settings. connect only opens the port, turns off leftover screen-push from other
-apps, and identifies the analyzer. Write tools start disabled. They change the
-radio only after the user turns that permission on from the TinySAMCP page.
-connection_status reports which write permissions are on.
+TinySAMCP talks to the device selected on the TinySAMCP page: tinySA / tinySA Ultra,
+NanoVNA Factory Firmware, NanoVNA DipStick / DipStick Lite, or NanoVNA NanoVNApe.
+Call connection_status first. It reports the selected device. If nothing is
+connected, call list_serial_ports, then connect. USB ID alone does not identify
+the radio. connect reads the version and info banners and refuses the connection
+when a different listed device answers. Read tools do not change sweep settings.
+A tool with no confirmed command on the selected device says so and sends nothing.
+Write tools start disabled. They change the radio only after the user turns that
+permission on from the TinySAMCP page, and only when that firmware command is
+confirmed. connection_status reports which write permissions are on.
 """.strip()
 
 
@@ -34,7 +37,7 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
     mcp = MCPServer(
         "TinySAMCP",
         title="TinySAMCP",
-        description="Read a tinySA or tinySA Ultra over USB through MCP, and change settings only after the user enables each write permission.",
+        description="Read the selected tinySA or NanoVNA over USB through MCP, and change settings only after the user enables each write permission.",
         instructions=INSTRUCTIONS,
         version=__version__,
         log_level="WARNING",
@@ -56,7 +59,7 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
 
     @mcp.tool(annotations=READ)
     def connection_status() -> str:
-        """Report connection state, serial ports, and which write permissions are on."""
+        """Report connection state, the selected device, serial ports, and which write permissions are on."""
         return dumps(run("snapshot"))
 
     @mcp.tool(annotations=READ)
@@ -81,7 +84,7 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
 
     @mcp.tool(annotations=READ)
     def identify() -> str:
-        """Read the firmware version and decide whether this is a tinySA or tinySA Ultra."""
+        """Read the firmware banner and check it against the device selected on the page."""
         return dumps(run("identify"))
 
     @mcp.tool(annotations=READ)
@@ -116,7 +119,7 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
             Field(description="0 = temp trace, 1 = stored trace, 2 = live measurement.", ge=0, le=2),
         ] = 2,
     ) -> str:
-        """Read frequencies and levels from a trace. Does not change measurement settings."""
+        """Read frequencies and levels, or NanoVNA S11/S21 magnitude. Does not change measurement settings."""
         return format_trace(run("read_trace", which))
 
     @mcp.tool(annotations=READ)

@@ -12,7 +12,7 @@ from tinysamcp.backend import DEFAULT_HOST, DEFAULT_PORT
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="tinysamcp",
-        description="Connect a tinySA over USB and expose it to an AI through MCP.",
+        description="Connect the selected tinySA or NanoVNA over USB and expose it to an AI through MCP.",
     )
     parser.add_argument("--version", action="version", version=f"TinySAMCP {__version__}")
     sub = parser.add_subparsers(dest="command")
@@ -60,5 +60,5 @@ def run_serve(host: str, port: int) -> None:
     print(f"TinySAMCP {__version__}", flush=True)
     print(f"Status page:  http://{host}:{port}/", flush=True)
     print(f"MCP endpoint: http://{host}:{port}/mcp", flush=True)
-    print("No tinySA is connected until you connect one from the page or an MCP client.", flush=True)
+    print("No device is connected until you choose one and connect from the page or an MCP client.", flush=True)
     uvicorn.run(create_app(), host=host, port=port, log_level="info")

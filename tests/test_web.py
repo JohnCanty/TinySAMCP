@@ -12,7 +12,11 @@ def test_page_reports_ready_without_radio():
         assert "TinySAMCP" in page.text
         status = client.get("/api/status").json()
         assert status["connected"] is False
-        assert status["message"] == "No tinySA is connected. Ready to connect."
+        assert status["message"] == "No device is connected. Selected device: tinySA / tinySA Ultra. Ready to connect."
+        assert "tinySA / tinySA Ultra" in page.text
+        assert "NanoVNA (Factory Firmware)" in page.text
+        assert "NanoVNA (DipStick / DipStick Lite)" in page.text
+        assert "NanoVNA (NanoVNApe)" in page.text
         tools = client.get("/api/tools").json()["tools"]
         names = [item["name"] for item in tools]
         assert "read_trace" in names

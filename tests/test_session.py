@@ -6,7 +6,8 @@ def test_status_without_radio(session: AnalyzerSession):
     snap = session.snapshot()
     assert snap["connected"] is False
     assert snap["ready"] is True
-    assert snap["message"] == "No tinySA is connected. Ready to connect."
+    assert snap["message"] == "No device is connected. Selected device: tinySA / tinySA Ultra. Ready to connect."
+    assert snap["selected_profile"] == "tinysa"
     assert snap["writes_enabled"] is False
     assert snap["write_permissions"]
     assert all(enabled is False for enabled in snap["write_permissions"].values())
@@ -50,4 +51,4 @@ def test_connect_without_port_or_device(session: AnalyzerSession, monkeypatch):
         session.connect()
         raise AssertionError("connect should fail")
     except TinySAError as exc:
-        assert "No tinySA is connected" in str(exc)
+        assert "No device is connected" in str(exc)

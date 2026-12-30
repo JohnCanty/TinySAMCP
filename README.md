@@ -1,26 +1,45 @@
 # TinySAMCP
 
-TinySAMCP is a local Linux service that connects a **tinySA** or **tinySA Ultra** over USB and lets an AI use it through the [Model Context Protocol](https://modelcontextprotocol.io). A small status page shows whether the analyzer is connected.
+TinySAMCP is a local Linux service that connects a selected USB analyzer and lets an AI use it through the [Model Context Protocol](https://modelcontextprotocol.io). A small status page shows whether the analyzer is connected.
 
-Read tools stay available. Write tools can change sweep, RBW, markers, trace settings, and pause or resume, but every write permission starts **off**. An AI cannot change a setting until you enable that permission on the status page.
+The device selector chooses the firmware TinySAMCP expects:
+
+- tinySA / tinySA Ultra
+- NanoVNA (Factory Firmware)
+- NanoVNA (DipStick / DipStick Lite)
+- NanoVNA (NanoVNApe)
+
+tinySA and tinySA Ultra keep the same read and write tools as before. The choice is stored in the running service and shown in connection status. Connect uses that profile. USB ID alone is not enough: tinySA and many NanoVNA units can share the STM32 CDC ID `0483:5740`. TinySAMCP reads the version and info banners. If a different listed device answers, the connection is refused and the reply names the device that answered. A NanoVNA is not treated as a tinySA.
+
+Read tools stay available. Write tools can change settings, but every write permission starts **off**. An AI cannot change a setting until you enable that permission on the status page. On a NanoVNA profile, a write also runs only when the firmware command is confirmed. Otherwise the tool refuses it and sends nothing.
 
 ## Credits
 
 Inspired by **Coffee and Ham Radios** and **TheSmokinApe**. TinySApe Companion is by TheSmokinApe. The tinySA firmware and USB console commands are by Erik Kaashoek.
 
-This project is independent. It is not TinySApe Companion, and it does not include that app's files.
+NanoVNA support uses public console behavior from:
+
+- factory NanoVNA firmware by edy555 / ttrftech
+- NanoVNA-D by DiSlord, the base for the custom NanoVNA firmwares below
+- DipStick and DipStick Lite by HamRadioDude ([NanoVNA-DipStick](https://github.com/HamRadioDude/NanoVNA-DipStick)). DipStick Lite is the 2.8 inch NanoVNA-H build.
+- NanoVNApe by TheSmokinApe / Coffee and Ham Radios ([NanoVNApe for NanoVNA-H4](https://github.com/CoffeeAndHamRadios/NanoVNApe-for-NanoVNA-H4))
+
+This project is independent. It does not include firmware binaries, companion HTML, or manuals from those projects.
 
 ## What you need
 
 - Linux with Python 3.11 or newer
-- A tinySA or tinySA Ultra, a USB data cable, and permission to open the serial port (often the `dialout` group)
-- Firmware recent enough to answer `version`, `frequencies`, and `data` (V1.4302 or later is a safe baseline)
-- Close tinySA-App, QtTinySA, or any other program that already has the USB port open
+- The selected analyzer, a USB data cable, and permission to open the serial port (often the `dialout` group)
+- For tinySA: firmware recent enough to answer `version`, `frequencies`, and `data` (V1.4302 or later is a safe baseline)
+- For DipStick Lite: set **PC link** to **USB**. With PC link on the serial port, some Lite builds can freeze when no computer is attached.
+- Close tinySA-App, NanoVNA-Saver, QtTinySA, or any other program that already has the USB port open
 
 USB IDs used when listing ports:
 
-- `0483:5740` — original tinySA, and Ultra firmware before V1.4273
+- `0483:5740` — original tinySA, older Ultra firmware, and many NanoVNA units
 - `1781:0A44` — tinySA Ultra firmware V1.4273 and later
+
+The port list can only mark a likely analyzer. The banner check happens at connect.
 
 ## Install from a checkout
 
@@ -41,7 +60,7 @@ or:
 .venv/bin/tinysamcp serve --host 127.0.0.1 --port 8765
 ```
 
-Then open [http://127.0.0.1:8765/](http://127.0.0.1:8765/). With no radio attached the page reports **No tinySA is connected. Ready to connect.** The write-permission list starts with every write tool off.
+Then open [http://127.0.0.1:8765/](http://127.0.0.1:8765/). Choose the device, then connect. With no radio attached the page reports that no device is connected and names the selected device. The write-permission list starts with every write tool off.
 
 The same process serves:
 
@@ -80,37 +99,54 @@ Use absolute paths. Restart the client after editing its config.
 
 ### Without the page
 
-`tinysamcp mcp` also runs on its own. The AI client starts it, and it opens the serial port itself. Do not also start `tinysamcp serve` unless you want the attach behavior above.
+`tinysamcp mcp` also runs on its own. The AI client starts it, and it opens the serial port itself. The selected device starts as tinySA / tinySA Ultra. Choose another firmware on the page when the page is running. Do not also start `tinysamcp serve` unless you want the attach behavior above.
 
 ## MCP tools
 
 | Tool | What it does |
 | --- | --- |
-| `connection_status` | Connected or not, plus serial ports |
-| `list_serial_ports` | Serial ports, with likely tinySA devices marked |
-| `connect` | Open the port, turn off leftover screen-push, identify the analyzer |
+| `connection_status` | Connected or not, selected device, serial ports, write permissions |
+| `list_serial_ports` | Serial ports, with likely analyzers marked |
+| `connect` | Open the port, identify the selected firmware from version and info text |
 | `disconnect` | Close the port |
-| `identify` | Firmware banner and tinySA vs tinySA Ultra |
-| `read_device_info` | Model, firmware, `info`, battery, status |
+| `identify` | Firmware banner, checked against the selected device |
+| `read_device_info` | Model, firmware, `info`, battery, and status when the firmware has it |
 | `read_sweep` | Current sweep text, without changing it |
-| `read_trace_settings` | Trace unit and scale, without changing them |
-| `read_rbw` | Current resolution bandwidth |
+| `read_trace_settings` | Trace settings text, without changing them |
+| `read_rbw` | Current resolution bandwidth on tinySA. NanoVNA profiles report that the device does not support it |
 | `read_frequencies` | Frequencies of the last sweep |
-| `read_trace` | Frequencies and levels (`which`: 0 temp, 1 stored, 2 live) |
-| `read_status` | Sweep paused or running |
+| `read_trace` | tinySA frequencies and levels, or NanoVNA S11/S21 magnitude |
+| `read_status` | Sweep paused or running on tinySA. NanoVNA profiles report that the device does not support it |
 | `read_markers` | Marker readout |
 | `read_battery` | Battery voltage |
 | `list_device_commands` | Firmware `help` text |
-| `set_sweep` | Set sweep start, stop, and optional point count (`sweep {start} {stop} [points]`) |
-| `set_rbw` | Set RBW in kHz, or `auto` (`rbw auto\|value`) |
-| `set_marker` | Set or move a marker (`marker {id} on\|off\|peak\|{freq}\|{index}`) |
-| `set_trace_settings` | Set trace unit, scale, or reference level (`trace …`) |
+| `set_sweep` | Set sweep start and stop. Point count is sent only when that firmware's `sweep` command accepts it |
+| `set_rbw` | tinySA only (`rbw auto\|value`) |
+| `set_marker` | tinySA marker command, or NanoVNA `marker` on, off, or point index |
+| `set_trace_settings` | tinySA only (`trace …`) |
 | `pause_sweep` | Pause the sweep (`pause`) |
 | `resume_sweep` | Resume the sweep (`resume`) |
 
-`connect` does send `refresh off` so leftover remote-screen mode from other PC apps does not mix binary data into replies. That restores the console. It does not change the measurement.
+## USB console commands
 
-Reading `data` or `trace` can restart the analyzer's current sweep, which is how the firmware console works. Settings stay as they were unless a permitted write tool changes them.
+Every listed firmware uses the prompt `ch> `.
+
+| Profile | Identify | Sweep read | Commands TinySAMCP sends |
+| --- | --- | --- | --- |
+| tinySA / tinySA Ultra | `version`, plus `info` | `sweep`, `frequencies`, `data 0`/`1`/`2` | Existing tinySA reads and permitted writes. Connect sends `refresh off`. |
+| NanoVNA (Factory Firmware) | `version` and `info` | `sweep`, `frequencies`, `data 0` (S11), `data 1` (S21) | Factory firmware has no `refresh`, `rbw`, or `status`. `sweep` writes start and stop. Stock NanoVNA-D, identified by DiSlord / NanoVNA-D in `info` and no custom edition line, is accepted here and uses the NanoVNA-D console, including `refresh off` and `sweep` with points. |
+| NanoVNA (DipStick / DipStick Lite) | `version` and `info` (`Dude Tested` / `DipStick`) | same NanoVNA-D reads | Does not send `scan`. |
+| NanoVNA (NanoVNApe) | `version` and `info` (`NanoVNApe … by TheSmokinApe`) | same NanoVNA-D reads | `version` stays the NanoVNA-D number. The NanoVNApe line is in `info`. |
+
+On NanoVNA, `read_trace` with `which` 0 or 2 returns S11. `which` 1 returns S21. TinySAMCP does not send `data 2` on these profiles, because that index is calibration data.
+
+Reads do not send `scan`. On some DipStick Lite builds, one `scan` command over USB has frozen the on-screen Tune and Antenna Check readings. The read path uses `frequencies` and `data` instead.
+
+If a tool has no confirmed command on the selected device, it says that this device does not support it and sends nothing. That includes `read_rbw`, `set_rbw`, `read_status`, and `set_trace_settings` on the NanoVNA profiles. NanoVNA `set_marker` accepts on, off, or a point index. Peak and frequency moves are tinySA commands.
+
+`connect` on tinySA, and on NanoVNA-D, DipStick, and NanoVNApe, sends `refresh off` so leftover remote-screen mode does not mix binary data into replies. Factory NanoVNA firmware has no `refresh` command, so connect does not send it there.
+
+Reading `data` can restart or sample the current sweep, which is how these consoles work. Settings stay as they were unless a permitted write tool changes them.
 
 ## Write permissions
 
@@ -127,9 +163,11 @@ On the status page, turn one permission on, use **Enable all**, or use **Disable
 
 Permissions live in the running service, so the page, JSON API, and MCP share one state. There is no MCP tool that turns a permission on.
 
+On DipStick Lite, `pause` is a confirmed command, but a PC `pause` has also left some Lite builds with frozen on-screen readings until the sweep starts again. Prefer leaving the sweep running unless you need it paused.
+
 ## Tests
 
-Tests do not need a physical radio. A fake tinySA speaks the USB console on a pseudo-terminal.
+Tests do not need a physical radio. Fake consoles speak the USB banners and a short sweep for tinySA and for each NanoVNA profile.
 
 ```bash
 .venv/bin/pip install -e ".[dev]"
@@ -178,13 +216,15 @@ sudo usermod -aG dialout "$USER"
 
 Log out and back in after that change.
 
-## What still needs a real tinySA
+## What still needs a real unit
 
-This repository's automated tests use the fake console. A live radio is still needed to confirm:
+This repository's automated tests use fake consoles. A live radio is still needed to confirm:
 
-- USB enumeration of a real tinySA and a real tinySA Ultra
-- Firmware banners and `info` text from current firmware
+- USB enumeration of a real tinySA, tinySA Ultra, and each NanoVNA unit
+- Firmware banners and `info` text from current tinySA, factory NanoVNA, stock NanoVNA-D, DipStick, DipStick Lite, and NanoVNApe firmware
 - Live `frequencies` / `data` reads during an actual sweep
-- Keypad-open and "Command timeout" behavior
+- Keypad-open and "Command timeout" behavior on tinySA
 - Battery voltage and marker readouts on hardware
-- Live write commands (`sweep`, `rbw`, `marker`, `trace`, `pause`, `resume`) against current firmware
+- Live write commands against current firmware
+- DipStick Lite with PC link set to USB, and that `frequencies` plus `data` leaves the on-screen readings updating
+- That a mismatched selector choice is refused on real hardware

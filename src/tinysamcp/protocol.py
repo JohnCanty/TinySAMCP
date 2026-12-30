@@ -135,8 +135,12 @@ MARKER_ACTIONS = {"on", "off", "peak"}
 MAX_SWEEP_POINTS = 450
 
 
-def command_allowed(command: str) -> bool:
+def command_allowed(command: str, profile: str = "tinysa") -> bool:
     """True when a console command is a read-only query this app will send."""
+    if profile != "tinysa":
+        from tinysamcp.profiles import nanovna_read_allowed
+
+        return nanovna_read_allowed(command)
     parts = command.strip().split()
     if not parts:
         return False
@@ -179,8 +183,12 @@ def format_frequency_token(value: int | float | str) -> str:
     return str(hz)
 
 
-def is_write_command(command: str) -> bool:
+def is_write_command(command: str, profile: str = "tinysa", family: str = "tinysa") -> bool:
     """True when a console command is a confirmed setter this app may send."""
+    if profile != "tinysa":
+        from tinysamcp.profiles import nanovna_write_allowed
+
+        return nanovna_write_allowed(command, family)
     parts = command.strip().split()
     if not parts:
         return False
