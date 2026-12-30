@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tinysamcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "Connect a tinySA or tinySA Ultra over USB and let an AI use it through MCP."
 readme = "README.md"
 requires-python = ">=3.11"
