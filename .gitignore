@@ -17,5 +17,6 @@ packaging/flatpak/tinysamcp.png
 *.flatpak
 *.png
 !src/tinysamcp/static/*.png
+!docs/images/*.png
 .coverage
 htmlcov/

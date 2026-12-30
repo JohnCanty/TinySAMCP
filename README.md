@@ -70,6 +70,42 @@ The same process serves:
 
 The service binds to localhost only.
 
+## Configuration page
+
+These screenshots are from the running status page with no radio connected. The page works without a physical analyzer attached.
+
+![Color theme with no radio connected](docs/images/config-page-color.png)
+
+Color theme, no radio connected. tinySA / tinySA Ultra is selected.
+
+![Device selector set to NanoVNA Factory Firmware](docs/images/config-page-device-factory.png)
+
+Device selection. NanoVNA (Factory Firmware) is selected and still not connected.
+
+![NanoVNA Factory Firmware write permissions off](docs/images/config-page-writes.png)
+
+NanoVNA (Factory Firmware) is selected. Write permissions start off. Enable all and Disable all are on this card. The list includes Reset, Set frequency, and Set DAC.
+
+![NanoVNA Factory Firmware writes after Enable all](docs/images/config-page-writes-enable-all.png)
+
+NanoVNA (Factory Firmware) is selected. Enable all turns those write permissions on.
+
+![NanoVNA Factory Firmware writes after Disable all](docs/images/config-page-writes-disable-all.png)
+
+NanoVNA (Factory Firmware) is selected. Disable all turns those write permissions off again.
+
+![Grayscale theme with no radio connected](docs/images/config-page-grayscale.png)
+
+Grayscale theme, no radio connected. tinySA / tinySA Ultra is selected.
+
+![Grayscale theme with Factory Firmware selected](docs/images/config-page-grayscale-device.png)
+
+Grayscale theme with NanoVNA (Factory Firmware) selected.
+
+![Grayscale NanoVNA Factory Firmware write permissions off](docs/images/config-page-grayscale-writes.png)
+
+Grayscale theme. NanoVNA (Factory Firmware) is selected. Write permissions are off, with Enable all and Disable all. The list includes Reset, Set frequency, and Set DAC.
+
 ## Connect an MCP client
 
 ### While the status page is running
