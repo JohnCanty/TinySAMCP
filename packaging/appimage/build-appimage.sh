@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APPDIR="$ROOT/packaging/appimage/AppDir"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-$(python3 "$ROOT/scripts/bump_version.py" --print --root "$ROOT")}"
 ARCH="${ARCH:-x86_64}"
 PY_TAG="${PY_TAG:-20261215}"
 PY_VER="${PY_VER:-3.12.16}"

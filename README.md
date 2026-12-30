@@ -184,19 +184,15 @@ packaging/appimage/build-appimage.sh
 packaging/flatpak/build-flatpak.sh
 ```
 
-The artifacts land in `dist/`:
-
-- `tinysamcp_0.1.0_amd64.deb`
-- `TinySAMCP-0.1.0-x86_64.AppImage`
-- `TinySAMCP-0.1.0-x86_64.flatpak`
+The packaging scripts read the version from `pyproject.toml`. The artifacts land in `dist/` with that version in the filename, for example `tinysamcp_<version>_amd64.deb`, `TinySAMCP-<version>-x86_64.AppImage`, and `TinySAMCP-<version>-x86_64.flatpak`.
 
 Install examples:
 
 ```bash
-sudo apt install ./dist/tinysamcp_0.1.0_amd64.deb
-chmod +x ./dist/TinySAMCP-0.1.0-x86_64.AppImage
-./dist/TinySAMCP-0.1.0-x86_64.AppImage
-flatpak install --user ./dist/TinySAMCP-0.1.0-x86_64.flatpak
+sudo apt install ./dist/tinysamcp_<version>_amd64.deb
+chmod +x ./dist/TinySAMCP-<version>-x86_64.AppImage
+./dist/TinySAMCP-<version>-x86_64.AppImage
+flatpak install --user ./dist/TinySAMCP-<version>-x86_64.flatpak
 flatpak run org.tinysamcp.TinySAMCP
 ```
 
@@ -204,9 +200,11 @@ The Flatpak grants serial device access. After install, run `tinysamcp` or launc
 
 ## Release pipeline
 
-`.github/workflows/ci.yml` runs the tests on every pull request and on `main`.
+`.github/workflows/ci.yml` runs the tests on every pull request and on `main`. Pull request CI does not change the version.
 
-`.github/workflows/release.yml` builds the Debian package, AppImage, and Flatpak when a pull request review is submitted as **approved**, and again when `main` is updated. Approved pull requests get the three packages as workflow artifacts. A push to `main` also publishes those files on a GitHub Release named from the version in `pyproject.toml`.
+The checked-in version stays at the last released number. After tests pass on a push to `main`, CI increments the patch version, commits that bump back to `main`, and starts the release workflow. The next `main` update therefore publishes `0.1.1`. Each later `main` update publishes the next patch: `0.1.2`, then `0.1.3`, and so on. The bump commit is marked so it does not increment the version again.
+
+`.github/workflows/release.yml` builds the Debian package, AppImage, and Flatpak when a pull request review is submitted as **approved**. Approved pull requests get the three packages as workflow artifacts and keep the current checked-in version. After a `main` bump, the same workflow reads `pyproject.toml` and publishes a GitHub Release tagged `v` plus that incremented version.
 
 On Debian or Ubuntu, add your user to `dialout` if the port is not readable:
 
