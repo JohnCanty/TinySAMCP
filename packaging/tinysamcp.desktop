@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TinySAMCP
+Comment=Connect a tinySA over USB and share it with an AI through MCP
+Exec=tinysamcp serve
+Icon=tinysamcp
+Terminal=true
+Categories=Utility;
+Keywords=tinySA;MCP;spectrum;

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TinySAMCP</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>TinySAMCP</h1>
+      <p class="sub">USB link for a tinySA or tinySA Ultra, with MCP tools for an AI client.</p>
+    </div>
+    <p class="credit">Inspired by Coffee and Ham Radios and TheSmokinApe. TinySApe Companion is by TheSmokinApe.</p>
+  </header>
+  <main>
+    <section class="card status-card">
+      <p class="label">Connection</p>
+      <p id="statusLine" class="status">No tinySA is connected. Ready to connect.</p>
+      <p id="detail" class="muted">Plug in the analyzer, close any other program using the USB port, then connect.</p>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <label for="portSelect">Serial port</label>
+        <select id="portSelect"></select>
+        <button id="refreshPorts" type="button">Refresh ports</button>
+        <button id="connectBtn" class="primary" type="button">Connect</button>
+        <button id="disconnectBtn" type="button" disabled>Disconnect</button>
+      </div>
+      <p id="error" class="error" hidden></p>
+    </section>
+
+    <section class="grid">
+      <article class="card">
+        <p class="label">Device</p>
+        <p id="deviceModel">—</p>
+        <p id="deviceFw" class="muted">Firmware —</p>
+        <p id="deviceBat" class="muted">Battery —</p>
+      </article>
+      <article class="card">
+        <p class="label">MCP</p>
+        <p>HTTP: <code id="mcpUrl">http://127.0.0.1:8765/mcp</code></p>
+        <p class="muted">Or launch <code>tinysamcp mcp</code> from an MCP client. If this page is already running, that command attaches to this service so both share one USB connection.</p>
+      </article>
+    </section>
+
+    <section class="card">
+      <p class="label">Tools an AI can call</p>
+      <ul id="toolList" class="tools"></ul>
+    </section>
+
+    <section class="card">
+      <p class="label">Last trace</p>
+      <p id="traceSummary" class="muted">Connect a tinySA, then read a trace from the page or from an AI client.</p>
+      <button id="readTraceBtn" type="button" disabled>Read live trace</button>
+      <pre id="traceDump" hidden></pre>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+"""Local status page and JSON API sharing the analyzer session."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Callable
+
+from starlette.requests import Request
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+
+from tinysamcp import __version__
+from tinysamcp.errors import TinySAError
+from tinysamcp.mcp_server import build_mcp
+from tinysamcp.session import SESSION, AnalyzerSession
+
+STATIC = Path(__file__).resolve().parent / "static"
+
+
+def create_app(session: AnalyzerSession | None = None):
+    session = session or SESSION
+    mcp = build_mcp(session)
+
+    def api(handler: Callable[..., Any]):
+        async def endpoint(request: Request) -> Response:
+            try:
+                if request.method == "POST":
+                    body = {}
+                    raw = await request.body()
+                    if raw:
+                        body = json.loads(raw.decode("utf-8"))
+                    result = handler(body)
+                else:
+                    result = handler(request)
+                if isinstance(result, list):
+                    result = {"ports": result}
+                return JSONResponse(result)
+            except TinySAError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            except json.JSONDecodeError:
+                return JSONResponse({"error": "Request body must be JSON."}, status_code=400)
+            except Exception as exc:
+                return JSONResponse({"error": str(exc)}, status_code=500)
+
+        return endpoint
+
+    @mcp.custom_route("/", methods=["GET"])
+    async def index(request: Request) -> Response:
+        page = STATIC / "index.html"
+        if page.exists():
+            return FileResponse(page)
+        return HTMLResponse("<p>TinySAMCP</p>")
+
+    @mcp.custom_route("/static/style.css", methods=["GET"])
+    async def style(request: Request) -> Response:
+        return FileResponse(STATIC / "style.css", media_type="text/css")
+
+    @mcp.custom_route("/static/app.js", methods=["GET"])
+    async def script(request: Request) -> Response:
+        return FileResponse(STATIC / "app.js", media_type="text/javascript")
+
+    @mcp.custom_route("/api/health", methods=["GET"])
+    async def health(request: Request) -> Response:
+        return JSONResponse({"ok": True, "name": "TinySAMCP", "version": __version__})
+
+    mcp.custom_route("/api/status", methods=["GET"])(api(lambda request: session.snapshot()))
+    mcp.custom_route("/api/ports", methods=["GET"])(api(lambda request: session.list_ports()))
+    mcp.custom_route("/api/identify", methods=["GET"])(api(lambda request: session.identify()))
+    mcp.custom_route("/api/device", methods=["GET"])(api(lambda request: session.device_info()))
+    mcp.custom_route("/api/sweep", methods=["GET"])(api(lambda request: session.read_sweep()))
+    mcp.custom_route("/api/trace-settings", methods=["GET"])(
+        api(lambda request: session.read_trace_settings())
+    )
+    mcp.custom_route("/api/rbw", methods=["GET"])(api(lambda request: session.read_rbw()))
+    mcp.custom_route("/api/frequencies", methods=["GET"])(
+        api(lambda request: session.read_frequencies())
+    )
+    mcp.custom_route("/api/device-status", methods=["GET"])(api(lambda request: session.read_status()))
+    mcp.custom_route("/api/markers", methods=["GET"])(api(lambda request: session.read_markers()))
+    mcp.custom_route("/api/battery", methods=["GET"])(api(lambda request: session.read_battery()))
+    mcp.custom_route("/api/help", methods=["GET"])(api(lambda request: session.list_device_commands()))
+
+    def read_trace(request: Request) -> dict[str, Any]:
+        which = int(request.query_params.get("which", "2"))
+        return session.read_trace(which)
+
+    mcp.custom_route("/api/trace", methods=["GET"])(api(read_trace))
+
+    def connect(body: dict[str, Any]) -> dict[str, Any]:
+        port = body.get("port") or None
+        identity = session.connect(port)
+        snap = session.snapshot()
+        snap["identity"] = identity
+        return snap
+
+    def disconnect(body: dict[str, Any]) -> dict[str, Any]:
+        return session.disconnect()
+
+    mcp.custom_route("/api/connect", methods=["POST"])(api(connect))
+    mcp.custom_route("/api/disconnect", methods=["POST"])(api(disconnect))
+
+    @mcp.custom_route("/api/tools", methods=["GET"])
+    async def tools(request: Request) -> Response:
+        listed = await mcp.list_tools()
+        names = [
+            {"name": tool.name, "description": tool.description}
+            for tool in listed
+        ]
+        return JSONResponse({"tools": names})
+
+    app = mcp.streamable_http_app()
+    app.state.tinysamcp_mcp = mcp
+    app.state.tinysamcp_session = session
+    return app

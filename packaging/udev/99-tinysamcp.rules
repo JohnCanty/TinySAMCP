@@ -1,0 +1,3 @@
+# Allow users in plugdev/dialout to open tinySA USB serial ports.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", MODE="0660", GROUP="dialout", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1781", ATTRS{idProduct}=="0a44", MODE="0660", GROUP="dialout", TAG+="uaccess"
