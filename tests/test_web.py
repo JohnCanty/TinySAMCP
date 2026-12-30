@@ -17,11 +17,15 @@ def test_page_reports_ready_without_radio():
         assert "NanoVNA (Factory Firmware)" in page.text
         assert "NanoVNA (DipStick / DipStick Lite)" in page.text
         assert "NanoVNA (NanoVNApe)" in page.text
-        tools = client.get("/api/tools").json()["tools"]
+        tools_payload = client.get("/api/tools").json()
+        tools = tools_payload["tools"]
         names = [item["name"] for item in tools]
         assert "read_trace" in names
         assert "connect" in names
         assert "set_sweep" in names
+        assert "read_rbw" in names
+        assert "rbw" in [item["command"] for item in tools_payload["commands"]]
+        assert "Commands for the selected firmware" in page.text
         assert "Enable all" in page.text
         assert "Disable all" in page.text
         permissions = status["write_permissions"]

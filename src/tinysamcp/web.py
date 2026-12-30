@@ -155,14 +155,7 @@ def create_app(session: AnalyzerSession | None = None):
     mcp.custom_route("/api/pause", methods=["POST"])(api(lambda body: session.pause_sweep()))
     mcp.custom_route("/api/resume", methods=["POST"])(api(lambda body: session.resume_sweep()))
 
-    @mcp.custom_route("/api/tools", methods=["GET"])
-    async def tools(request: Request) -> Response:
-        listed = await mcp.list_tools()
-        names = [
-            {"name": tool.name, "description": tool.description}
-            for tool in listed
-        ]
-        return JSONResponse({"tools": names})
+    mcp.custom_route("/api/tools", methods=["GET"])(api(lambda request: session.listed_commands()))
 
     app = mcp.streamable_http_app()
     app.state.tinysamcp_mcp = mcp

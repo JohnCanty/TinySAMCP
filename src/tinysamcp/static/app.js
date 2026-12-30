@@ -176,9 +176,11 @@ async function chooseDevice(profile) {
       body: JSON.stringify({ profile }),
     });
     await refresh();
+    await loadTools();
   } catch (err) {
     showError(err.message);
     await refresh().catch(() => {});
+    await loadTools().catch(() => {});
   }
 }
 
@@ -201,9 +203,11 @@ connectBtn.onclick = async () => {
       body: JSON.stringify(port ? { port } : {}),
     });
     await refresh();
+    await loadTools();
   } catch (err) {
     showError(err.message);
     await refresh().catch(() => {});
+    await loadTools().catch(() => {});
   }
 };
 disconnectBtn.onclick = async () => {
@@ -211,8 +215,10 @@ disconnectBtn.onclick = async () => {
   try {
     await api("/api/disconnect", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     await refresh();
+    await loadTools();
   } catch (err) {
     showError(err.message);
+    await loadTools().catch(() => {});
   }
 };
 readTraceBtn.onclick = async () => {
@@ -231,16 +237,51 @@ readTraceBtn.onclick = async () => {
   }
 };
 
+function commandKey(payload) {
+  return JSON.stringify({
+    profile: payload.profile || "",
+    family: payload.family || "",
+    note: payload.note || "",
+    commands: payload.commands || [],
+    tools: payload.tools || [],
+  });
+}
+
 async function loadTools() {
   const payload = await api("/api/tools");
+  const key = commandKey(payload);
+  if (loadTools.lastKey === key) return;
+  loadTools.lastKey = key;
+  const note = document.getElementById("commandNote");
+  if (note) note.textContent = payload.note || "";
+  const nanovna = String(payload.profile || "").startsWith("nanovna-");
+  const tinySAOnly = new Set(["read_rbw", "read_status", "set_rbw", "set_trace_settings", "rbw", "status"]);
   const list = document.getElementById("toolList");
   list.innerHTML = "";
-  for (const tool of payload.tools) {
+  for (const command of payload.commands || []) {
+    if (nanovna && (tinySAOnly.has(command.command) || tinySAOnly.has(command.tool))) continue;
     const item = document.createElement("li");
-    item.innerHTML = `<code>${tool.name}</code> — ${tool.description || ""}`;
+    const kind = command.kind === "write" ? "Write" : "Read";
+    const tool = !nanovna && command.tool ? ` Tool: <code>${command.tool}</code>` : "";
+    item.innerHTML = `<code>${command.command}</code> — ${command.description || ""} ${kind}.${tool}`;
     list.appendChild(item);
   }
+  const mcpSection = document.getElementById("mcpToolsSection");
+  const mcpList = document.getElementById("mcpToolList");
+  if (mcpSection) mcpSection.hidden = nanovna;
+  if (mcpList) {
+    mcpList.innerHTML = "";
+    if (!nanovna) {
+      for (const tool of payload.tools || []) {
+        const item = document.createElement("li");
+        const command = tool.command ? ` Console: <code>${tool.command}</code>.` : "";
+        item.innerHTML = `<code>${tool.name}</code> — ${tool.description || ""}${command}`;
+        mcpList.appendChild(item);
+      }
+    }
+  }
 }
+loadTools.lastKey = "";
 
 document.getElementById("enableAllWrites").onclick = () => setAllPermissions(true);
 document.getElementById("disableAllWrites").onclick = () => setAllPermissions(false);
@@ -250,4 +291,7 @@ applyTheme(currentTheme());
 document.getElementById("mcpUrl").textContent = `${location.origin}/mcp`;
 refresh().catch(err => showError(err.message));
 loadTools().catch(err => showError(err.message));
-setInterval(() => refresh().catch(() => {}), 4000);
+setInterval(() => {
+  refresh().catch(() => {});
+  loadTools().catch(() => {});
+}, 4000);

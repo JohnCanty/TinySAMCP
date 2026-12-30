@@ -9,7 +9,6 @@ from tinysamcp.errors import IdentifyError, NotConnectedError, TinySAError, Writ
 from tinysamcp.link import SerialLink, open_serial
 from tinysamcp.permissions import (
     WRITE_TOOL_NAMES,
-    WRITE_TOOLS,
     default_write_permissions,
     permission_label,
 )
@@ -20,6 +19,7 @@ from tinysamcp.profiles import (
     PROFILE_FACTORY,
     PROFILE_TINYSA,
     classify_banner,
+    command_catalog,
     identity_payload,
     magnitudes_db,
     mismatch_message,
@@ -28,6 +28,7 @@ from tinysamcp.profiles import (
     profile_label,
     require_profile,
     unsupported,
+    write_tools_for,
 )
 from tinysamcp.protocol import (
     TRACE_UNITS,
@@ -60,7 +61,13 @@ class AnalyzerSession:
         with self._lock:
             ports = [port.as_dict() for port in self._safe_ports()]
             connected = self._link is not None
-            allowed = [name for name, on in self._write_permissions.items() if on]
+            write_tools = write_tools_for(self._profile, self._family())
+            allowed_names = {item["name"] for item in write_tools}
+            allowed = [
+                name
+                for name, on in self._write_permissions.items()
+                if on and name in allowed_names
+            ]
             selected = profile_label(self._profile)
             if connected and self._identity:
                 if allowed:
@@ -85,12 +92,16 @@ class AnalyzerSession:
                 "identity": self._identity,
                 "last_error": self._last_error,
                 "ports": ports,
-                "write_permissions": dict(self._write_permissions),
-                "write_tools": [dict(item) for item in WRITE_TOOLS],
+                "write_permissions": {
+                    name: bool(self._write_permissions.get(name))
+                    for name in allowed_names
+                },
+                "write_tools": write_tools,
                 "writes_enabled": bool(allowed),
                 "selected_profile": self._profile,
                 "selected_device": selected,
                 "device_profiles": profile_choices(),
+                "command_family": self._family(),
             }
 
     def list_ports(self) -> list[dict[str, Any]]:
@@ -300,12 +311,19 @@ class AnalyzerSession:
             text = self._require().command("help", timeout=5.0)
             return {"help_text": text, "port": self._port}
 
+    def listed_commands(self) -> dict[str, Any]:
+        with self._lock:
+            return command_catalog(self._profile, self._family())
+
     def write_permissions(self) -> dict[str, Any]:
         with self._lock:
+            write_tools = write_tools_for(self._profile, self._family())
+            names = [item["name"] for item in write_tools]
+            permissions = {name: bool(self._write_permissions.get(name)) for name in names}
             return {
-                "write_permissions": dict(self._write_permissions),
-                "write_tools": [dict(item) for item in WRITE_TOOLS],
-                "writes_enabled": any(self._write_permissions.values()),
+                "write_permissions": permissions,
+                "write_tools": write_tools,
+                "writes_enabled": any(permissions.values()),
             }
 
     def set_write_permission(self, name: str, enabled: bool) -> dict[str, Any]:
@@ -317,8 +335,12 @@ class AnalyzerSession:
 
     def set_all_write_permissions(self, enabled: bool) -> dict[str, Any]:
         with self._lock:
+            allowed = {item["name"] for item in write_tools_for(self._profile, self._family())}
             for name in WRITE_TOOL_NAMES:
-                self._write_permissions[name] = bool(enabled)
+                if name in allowed:
+                    self._write_permissions[name] = bool(enabled)
+                elif enabled:
+                    self._write_permissions[name] = False
             return self.write_permissions()
 
     def set_sweep(
