@@ -82,17 +82,17 @@ Color theme, no radio connected. tinySA / tinySA Ultra is selected.
 
 Device selection. NanoVNA (Factory Firmware) is selected and still not connected.
 
-![Write permissions off, with Enable all and Disable all](docs/images/config-page-writes.png)
+![NanoVNA Factory Firmware write permissions off](docs/images/config-page-writes.png)
 
-Write permissions start off. Enable all and Disable all are on this card.
+NanoVNA (Factory Firmware) is selected. Write permissions start off. Enable all and Disable all are on this card. The list includes Reset, Set frequency, and Set DAC.
 
-![Factory Firmware writes after Enable all](docs/images/config-page-writes-enable-all.png)
+![NanoVNA Factory Firmware writes after Enable all](docs/images/config-page-writes-enable-all.png)
 
-Enable all turns on the write permissions shown for the selected firmware.
+NanoVNA (Factory Firmware) is selected. Enable all turns those write permissions on.
 
-![Factory Firmware writes after Disable all](docs/images/config-page-writes-disable-all.png)
+![NanoVNA Factory Firmware writes after Disable all](docs/images/config-page-writes-disable-all.png)
 
-Disable all turns those write permissions off again.
+NanoVNA (Factory Firmware) is selected. Disable all turns those write permissions off again.
 
 ![Grayscale theme with no radio connected](docs/images/config-page-grayscale.png)
 
@@ -102,9 +102,9 @@ Grayscale theme, no radio connected. tinySA / tinySA Ultra is selected.
 
 Grayscale theme with NanoVNA (Factory Firmware) selected.
 
-![Grayscale write permissions off](docs/images/config-page-grayscale-writes.png)
+![Grayscale NanoVNA Factory Firmware write permissions off](docs/images/config-page-grayscale-writes.png)
 
-Grayscale write permissions, all off, with Enable all and Disable all.
+Grayscale theme. NanoVNA (Factory Firmware) is selected. Write permissions are off, with Enable all and Disable all. The list includes Reset, Set frequency, and Set DAC.
 
 ## Connect an MCP client
 
