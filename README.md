@@ -70,6 +70,42 @@ The same process serves:
 
 The service binds to localhost only.
 
+## Configuration page
+
+These screenshots are from the running status page with no radio connected. The page works without a physical analyzer attached.
+
+![Color theme with no radio connected](docs/images/config-page-color.png)
+
+Color theme, no radio connected. tinySA / tinySA Ultra is selected.
+
+![Device selector set to NanoVNA Factory Firmware](docs/images/config-page-device-factory.png)
+
+Device selection. NanoVNA (Factory Firmware) is selected and still not connected.
+
+![Write permissions off, with Enable all and Disable all](docs/images/config-page-writes.png)
+
+Write permissions start off. Enable all and Disable all are on this card.
+
+![Factory Firmware writes after Enable all](docs/images/config-page-writes-enable-all.png)
+
+Enable all turns on the write permissions shown for the selected firmware.
+
+![Factory Firmware writes after Disable all](docs/images/config-page-writes-disable-all.png)
+
+Disable all turns those write permissions off again.
+
+![Grayscale theme with no radio connected](docs/images/config-page-grayscale.png)
+
+Grayscale theme, no radio connected. tinySA / tinySA Ultra is selected.
+
+![Grayscale theme with Factory Firmware selected](docs/images/config-page-grayscale-device.png)
+
+Grayscale theme with NanoVNA (Factory Firmware) selected.
+
+![Grayscale write permissions off](docs/images/config-page-grayscale-writes.png)
+
+Grayscale write permissions, all off, with Enable all and Disable all.
+
 ## Connect an MCP client
 
 ### While the status page is running
