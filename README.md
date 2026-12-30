@@ -142,7 +142,7 @@ On NanoVNA, `read_trace` with `which` 0 or 2 returns S11. `which` 1 returns S21.
 
 Reads do not send `scan`. On some DipStick Lite builds, one `scan` command over USB has frozen the on-screen Tune and Antenna Check readings. The read path uses `frequencies` and `data` instead.
 
-If a tool has no confirmed command on the selected device, it says that this device does not support it and sends nothing. That includes `read_rbw`, `set_rbw`, `read_status`, and `set_trace_settings` on the NanoVNA profiles. Those MCP tool names stay callable so an AI still gets that refusal. The page list names the selected firmware's console commands and leaves the tinySA-only tools off a NanoVNA selection. NanoVNA `set_marker` accepts on, off, or a point index. Peak and frequency moves are tinySA commands.
+If a tool has no confirmed command on the selected device, it says that this device does not support it and sends nothing. That includes `read_rbw`, `set_rbw`, `read_status`, and `set_trace_settings` on the NanoVNA profiles. Those MCP tool names stay callable so an AI still gets that refusal. The page lists the selected firmware's console commands and the writes that exist on that firmware. A NanoVNA selection does not show the tinySA tool list. NanoVNA `set_marker` accepts on, off, or a point index. Peak and frequency moves are tinySA commands.
 
 `connect` on tinySA, and on NanoVNA-D, DipStick, and NanoVNApe, sends `refresh off` so leftover remote-screen mode does not mix binary data into replies. Factory NanoVNA firmware has no `refresh` command, so connect does not send it there.
 

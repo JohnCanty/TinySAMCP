@@ -254,22 +254,30 @@ async function loadTools() {
   loadTools.lastKey = key;
   const note = document.getElementById("commandNote");
   if (note) note.textContent = payload.note || "";
+  const nanovna = String(payload.profile || "").startsWith("nanovna-");
+  const tinySAOnly = new Set(["read_rbw", "read_status", "set_rbw", "set_trace_settings", "rbw", "status"]);
   const list = document.getElementById("toolList");
   list.innerHTML = "";
   for (const command of payload.commands || []) {
+    if (nanovna && (tinySAOnly.has(command.command) || tinySAOnly.has(command.tool))) continue;
     const item = document.createElement("li");
     const kind = command.kind === "write" ? "Write" : "Read";
-    item.innerHTML = `<code>${command.command}</code> — ${command.description || ""} ${kind}. Tool: <code>${command.tool}</code>`;
+    const tool = !nanovna && command.tool ? ` Tool: <code>${command.tool}</code>` : "";
+    item.innerHTML = `<code>${command.command}</code> — ${command.description || ""} ${kind}.${tool}`;
     list.appendChild(item);
   }
+  const mcpSection = document.getElementById("mcpToolsSection");
   const mcpList = document.getElementById("mcpToolList");
+  if (mcpSection) mcpSection.hidden = nanovna;
   if (mcpList) {
     mcpList.innerHTML = "";
-    for (const tool of payload.tools || []) {
-      const item = document.createElement("li");
-      const command = tool.command ? ` Console: <code>${tool.command}</code>.` : "";
-      item.innerHTML = `<code>${tool.name}</code> — ${tool.description || ""}${command}`;
-      mcpList.appendChild(item);
+    if (!nanovna) {
+      for (const tool of payload.tools || []) {
+        const item = document.createElement("li");
+        const command = tool.command ? ` Console: <code>${tool.command}</code>.` : "";
+        item.innerHTML = `<code>${tool.name}</code> — ${tool.description || ""}${command}`;
+        mcpList.appendChild(item);
+      }
     }
   }
 }

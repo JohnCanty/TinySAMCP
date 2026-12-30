@@ -111,6 +111,14 @@ def test_tools_reload_follows_selection_before_connect():
         script = client.get("/static/app.js").text
         assert "loadTools()" in script
         assert "chooseDevice" in script
+        assert "mcpToolsSection" in script
+        page = client.get("/").text
+        assert "mcpToolsSection" in page
+        for profile in ("nanovna-factory", "nanovna-dipstick", "nanovna-nanovnape"):
+            client.post("/api/device-profile", json={"profile": profile})
+            names = {item["name"] for item in client.get("/api/tools").json()["tools"]}
+            for tool in ("read_rbw", "read_status", "set_rbw", "set_trace_settings"):
+                assert tool not in names
 
 
 def test_connected_factory_nanovna_d_follows_identified_firmware():

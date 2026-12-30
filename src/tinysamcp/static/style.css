@@ -81,6 +81,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); width
 .tools { margin: 0; padding-left: 18px; }
 .tools li { margin: 6px 0; }
 .commands-mcp-label { margin-top: 16px; }
+#mcpToolsSection[hidden] { display: none; }
 .write-actions { margin: 12px 0; }
 .writes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .writes li {
