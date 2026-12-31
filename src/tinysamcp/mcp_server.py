@@ -21,7 +21,7 @@ WRITE = ToolAnnotations(read_only_hint=False, open_world_hint=False, idempotent_
 
 INSTRUCTIONS = """
 TinySAMCP talks to the device selected on the TinySAMCP page: tinySA / tinySA Ultra,
-NanoVNA Factory Firmware, NanoVNA DipStick / DipStick Lite, or NanoVNA NanoVNApe.
+tinySA EasySA, NanoVNA Factory Firmware, NanoVNA DipStick / DipStick Lite, or NanoVNA NanoVNApe.
 Call connection_status first. It reports the selected device. If nothing is
 connected, call list_serial_ports, then connect. USB ID alone does not identify
 the radio. connect reads the version and info banners and refuses the connection
@@ -37,7 +37,7 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
     mcp = MCPServer(
         "TinySAMCP",
         title="TinySAMCP",
-        description="Read the selected tinySA or NanoVNA over USB through MCP, and change settings only after the user enables each write permission.",
+        description="Read the selected tinySA, EasySA, or NanoVNA over USB through MCP, and change settings only after the user enables each write permission.",
         instructions=INSTRUCTIONS,
         version=__version__,
         log_level="WARNING",

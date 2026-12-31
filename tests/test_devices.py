@@ -167,6 +167,7 @@ def test_profile_choice_is_stored(session: AnalyzerSession):
     labels = [item["label"] for item in snap["device_profiles"]]
     assert labels == [
         "tinySA / tinySA Ultra",
+        "tinySA (EasySA)",
         "NanoVNA (Factory Firmware)",
         "NanoVNA (DipStick / DipStick Lite)",
         "NanoVNA (NanoVNApe)",

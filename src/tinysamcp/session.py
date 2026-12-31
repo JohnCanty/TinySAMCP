@@ -16,8 +16,10 @@ from tinysamcp.ports import SerialPortInfo, list_serial_ports, preferred_port
 from tinysamcp.profiles import (
     DEFAULT_PROFILE,
     NANOVNA_PROFILES,
+    PROFILE_EASYSA,
     PROFILE_FACTORY,
     PROFILE_TINYSA,
+    SPECTRUM_PROFILES,
     classify_banner,
     command_catalog,
     identity_payload,
@@ -144,7 +146,7 @@ class AnalyzerSession:
             try:
                 serial_port = self._opener(chosen)
                 link = SerialLink(serial_port, profile=self._profile, family=self._family_for_profile())
-                if self._profile == PROFILE_TINYSA:
+                if self._profile in SPECTRUM_PROFILES:
                     link.disable_screen_push()
                 else:
                     link.resync()
@@ -158,9 +160,7 @@ class AnalyzerSession:
                     self._accept_or_refuse(identity, version, info)
                 link.profile = self._profile
                 link.family = identity.get("family") or self._family_for_profile()
-                from tinysamcp.nanovna_writes import board_from_banner
-
-                link.board = board_from_banner(info, identity.get("kind") or "")
+                link.board = self._board_for(identity, info)
             except IdentifyError as exc:
                 self._close_quietly(link, serial_port)
                 self._last_error = str(exc)
@@ -192,9 +192,7 @@ class AnalyzerSession:
             self._accept_or_refuse(identity, version, info)
             self._identity = identity
             link.family = identity.get("family") or link.family
-            from tinysamcp.nanovna_writes import board_from_banner
-
-            link.board = board_from_banner(info, identity.get("kind") or "")
+            link.board = self._board_for(identity, info)
             return identity_payload(identity, self._port, version, info)
 
     def device_info(self) -> dict[str, Any]:
@@ -211,7 +209,7 @@ class AnalyzerSession:
             except TinySAError as exc:
                 vbat_text = str(exc)
             status = ""
-            if self._profile == PROFILE_TINYSA:
+            if self._profile in SPECTRUM_PROFILES:
                 try:
                     status = link.command("status")
                 except TinySAError as exc:
@@ -238,7 +236,7 @@ class AnalyzerSession:
     def read_trace_settings(self) -> dict[str, Any]:
         with self._lock:
             text = self._require().command("trace")
-            unit = parse_trace_unit(text) if self._profile == PROFILE_TINYSA else None
+            unit = parse_trace_unit(text) if self._profile in SPECTRUM_PROFILES else None
             return {
                 "trace_text": text,
                 "unit": unit,
@@ -360,6 +358,10 @@ class AnalyzerSession:
         command = f"sweep {start_token} {stop_token}"
         if points is not None:
             point_max = 450
+            if self._profile == PROFILE_EASYSA:
+                from tinysamcp.easysa import point_limit
+
+                point_max = point_limit(self._board())
             if self._profile in NANOVNA_PROFILES:
                 from tinysamcp.nanovna_writes import console_for, point_limit
 
@@ -388,9 +390,9 @@ class AnalyzerSession:
             return sweep
 
     def set_rbw(self, value: str | int | float) -> dict[str, Any]:
-        token = _rbw_arg(value)
         with self._lock:
             self._require_tinysa("set_rbw")
+            token = _rbw_arg(value, self._profile, self._board())
             reply = self._write("set_rbw", f"rbw {token}")
             current = self.read_rbw()
             current["command"] = f"rbw {token}"
@@ -408,6 +410,12 @@ class AnalyzerSession:
             from tinysamcp.nanovna_writes import console_for, marker_limit
 
             limit = marker_limit(console_for(self._profile, self._family(), self._board()))
+            if marker_id not in range(1, limit + 1):
+                raise TinySAError(f"Marker id must be from 1 to {limit}.")
+        elif self._profile == PROFILE_EASYSA:
+            from tinysamcp.easysa import marker_limit
+
+            limit = marker_limit(self._board())
             if marker_id not in range(1, limit + 1):
                 raise TinySAError(f"Marker id must be from 1 to {limit}.")
         elif marker_id not in {1, 2, 3, 4}:
@@ -470,7 +478,7 @@ class AnalyzerSession:
     def pause_sweep(self) -> dict[str, Any]:
         with self._lock:
             reply = self._write("pause_sweep", "pause")
-            if self._profile == PROFILE_TINYSA:
+            if self._profile in SPECTRUM_PROFILES:
                 status = self.read_status()
             else:
                 status = {
@@ -509,7 +517,7 @@ class AnalyzerSession:
     def resume_sweep(self) -> dict[str, Any]:
         with self._lock:
             reply = self._write("resume_sweep", "resume")
-            if self._profile == PROFILE_TINYSA:
+            if self._profile in SPECTRUM_PROFILES:
                 status = self.read_status()
             else:
                 status = {
@@ -620,7 +628,7 @@ class AnalyzerSession:
 
     def _require_tinysa(self, tool: str) -> None:
         self._require_connected()
-        if self._profile != PROFILE_TINYSA:
+        if self._profile not in SPECTRUM_PROFILES:
             raise TinySAError(unsupported(self._profile, tool))
 
     def _require_connected(self) -> None:
@@ -636,15 +644,22 @@ class AnalyzerSession:
         if self._link is not None and getattr(self._link, "board", None):
             return self._link.board
         if self._identity:
-            from tinysamcp.nanovna_writes import board_from_banner
-
-            info = ""
-            return board_from_banner(info, self._identity.get("kind") or "")
+            return self._board_for(self._identity, "")
         return None
+
+    def _board_for(self, identity: dict[str, str], info: str) -> str | None:
+        if identity.get("profile") == PROFILE_EASYSA or self._profile == PROFILE_EASYSA:
+            kind = identity.get("kind") or ""
+            return kind if kind in {"lite", "ultra"} else None
+        from tinysamcp.nanovna_writes import board_from_banner
+
+        return board_from_banner(info, identity.get("kind") or "")
 
     def _family_for_profile(self) -> str:
         if self._profile == PROFILE_TINYSA:
             return "tinysa"
+        if self._profile == PROFILE_EASYSA:
+            return "easysa"
         if self._profile == PROFILE_FACTORY:
             return "factory"
         return "dislord"
@@ -691,7 +706,7 @@ def _plain_hz_token(token: str) -> str:
     return str(parsed)
 
 
-def _rbw_arg(value: str | int | float) -> str:
+def _rbw_arg(value: str | int | float, profile: str = PROFILE_TINYSA, kind: str | None = None) -> str:
     if isinstance(value, str) and value.strip().lower() == "auto":
         return "auto"
     token = str(value).strip()
@@ -701,7 +716,13 @@ def _rbw_arg(value: str | int | float) -> str:
         khz = float(token)
     except ValueError as exc:
         raise TinySAError("RBW must be auto or a value in kHz.") from exc
-    if not 0.3 <= khz <= 600:
+    if profile == PROFILE_EASYSA:
+        from tinysamcp.easysa import RBW_MIN_KHZ, rbw_max_khz
+
+        high = rbw_max_khz(kind)
+        if not RBW_MIN_KHZ <= khz <= high:
+            raise TinySAError(f"RBW must be auto or between {RBW_MIN_KHZ} and {high:g} kHz.")
+    elif not 0.3 <= khz <= 600:
         raise TinySAError("RBW must be auto or between 0.3 and 600 kHz.")
     if khz == int(khz):
         return str(int(khz))

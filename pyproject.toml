@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tinysamcp"
 version = "0.1.4"
-description = "Connect a tinySA or tinySA Ultra over USB and let an AI use it through MCP."
+description = "Connect a tinySA, tinySA Ultra, EasySA, or selected NanoVNA over USB and let an AI use it through MCP."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
