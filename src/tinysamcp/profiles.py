@@ -28,6 +28,12 @@ Confirmed console facts, from firmware source:
   ``version`` stays the NanoVNA-D number. ``info`` adds
   ``NanoVNApe V… by TheSmokinApe``. Reads match NanoVNA-D:
   ``frequencies``, ``data 0``, ``data 1``.
+- EasySA (OE4JHW / AlpineRadioWaves, tinySA firmware with new screens):
+  ``version`` is ``EasySA4_…`` on the tinySA Ultra and ``EasySA-Lite_…``
+  on the tinySA Basic. ``info`` still names the tinySA board and the
+  tinySA source URL, so EasySA is identified before the stock tinySA
+  check. The measuring console is the tinySA console. ``measure`` stays
+  registered and prints that measure is not in EasySA.
 """
 
 from __future__ import annotations
@@ -35,6 +41,7 @@ from __future__ import annotations
 from typing import Any
 
 PROFILE_TINYSA = "tinysa"
+PROFILE_EASYSA = "easysa"
 PROFILE_FACTORY = "nanovna-factory"
 PROFILE_DIPSTICK = "nanovna-dipstick"
 PROFILE_NANOVNAPE = "nanovna-nanovnape"
@@ -43,10 +50,14 @@ DEFAULT_PROFILE = PROFILE_TINYSA
 
 PROFILES: tuple[dict[str, str], ...] = (
     {"id": PROFILE_TINYSA, "label": "tinySA / tinySA Ultra"},
+    {"id": PROFILE_EASYSA, "label": "tinySA (EasySA)"},
     {"id": PROFILE_FACTORY, "label": "NanoVNA (Factory Firmware)"},
     {"id": PROFILE_DIPSTICK, "label": "NanoVNA (DipStick / DipStick Lite)"},
     {"id": PROFILE_NANOVNAPE, "label": "NanoVNA (NanoVNApe)"},
 )
+
+# tinySA-style spectrum consoles. EasySA keeps that console.
+SPECTRUM_PROFILES = {PROFILE_TINYSA, PROFILE_EASYSA}
 
 PROFILE_IDS = tuple(item["id"] for item in PROFILES)
 PROFILE_LABELS = {item["id"]: item["label"] for item in PROFILES}
@@ -104,6 +115,16 @@ def classify_banner(version_text: str, info_text: str = "") -> dict[str, str] | 
             "kind": kind,
             "firmware": firmware,
             "family": "dislord",
+        }
+    # EasySA info still contains "tinySA" in the board name and source URL.
+    if "easysa" in blob:
+        lite = "easysa-lite" in blob or "easysa lite" in blob
+        return {
+            "profile": PROFILE_EASYSA,
+            "model": "EasySA Lite" if lite else "EasySA",
+            "kind": "lite" if lite else "ultra",
+            "firmware": firmware,
+            "family": "easysa",
         }
     if "tinysa4" in blob or ("tinysa" in blob and "ultra" in blob):
         return {
@@ -262,6 +283,8 @@ SESSION_TOOLS: tuple[dict[str, str], ...] = (
 def default_family(profile_id: str) -> str:
     if profile_id == PROFILE_TINYSA:
         return "tinysa"
+    if profile_id == PROFILE_EASYSA:
+        return "easysa"
     if profile_id == PROFILE_FACTORY:
         return "factory"
     return "dislord"
@@ -304,23 +327,28 @@ def write_tools_for(
     family = family or default_family(profile_id)
     listed: list[dict[str, str]] = []
     for item in WRITE_TOOLS:
-        if profile_id != PROFILE_TINYSA and item["name"] in TINYSA_ONLY_TOOLS:
+        if profile_id not in SPECTRUM_PROFILES and item["name"] in TINYSA_ONLY_TOOLS:
             continue
         row = dict(item)
-        if profile_id != PROFILE_TINYSA and item["name"] == "set_sweep":
+        if profile_id not in SPECTRUM_PROFILES and item["name"] == "set_sweep":
             if family == "factory":
                 row["description"] = "Set sweep start and stop."
             else:
                 row["description"] = "Set sweep start, stop, and optional point count."
-        if profile_id != PROFILE_TINYSA and item["name"] == "set_marker":
+        if profile_id not in SPECTRUM_PROFILES and item["name"] == "set_marker":
             row["description"] = "Turn a marker on or off, or move it to a point index."
         listed.append(row)
-    if profile_id != PROFILE_TINYSA:
+    if profile_id not in SPECTRUM_PROFILES:
         listed.extend(nanovna_write_tools(console_for(profile_id, family, board)))
     return listed
 
 
 def _catalog_note(profile_id: str, family: str) -> str:
+    if profile_id == PROFILE_EASYSA:
+        return (
+            "EasySA and EasySA Lite console commands, checked against the EasySA firmware. "
+            "Connect sends refresh off. measure is not offered."
+        )
     if profile_id == PROFILE_TINYSA:
         return "tinySA / tinySA Ultra console commands. Connect sends refresh off."
     if profile_id == PROFILE_FACTORY and family == "dislord":
@@ -346,6 +374,8 @@ def _catalog_note(profile_id: str, family: str) -> str:
 
 
 def _commands_for(profile_id: str, family: str, board: str | None = None) -> list[dict[str, str]]:
+    if profile_id == PROFILE_EASYSA:
+        return _easysa_commands()
     if profile_id == PROFILE_TINYSA:
         return _tinysa_commands()
     return _nanovna_commands(profile_id, family, board)
@@ -366,6 +396,37 @@ def _tinysa_commands() -> list[dict[str, str]]:
         _entry("status", "read_status", "read", "Whether the sweep is paused or running."),
         _entry("marker", "read_markers", "read", "Marker positions and levels."),
         _entry("vbat", "read_battery", "read", "Battery voltage."),
+        _entry("refresh off", "connect", "write", "Restore the console after other PC apps. Sent on connect."),
+        _entry(
+            "sweep {start} {stop} [points]",
+            "set_sweep",
+            "write",
+            "Set sweep start, stop, and optional point count.",
+        ),
+        _entry("rbw auto|{kHz}", "set_rbw", "write", "Set resolution bandwidth, including auto."),
+        _entry("marker {id} on|off|peak|{freq}|{index}", "set_marker", "write", "Turn a marker on or off, or move it."),
+        _entry("trace {unit}|scale|reflevel", "set_trace_settings", "write", "Set trace unit, scale, or reference level."),
+        _entry("pause", "pause_sweep", "write", "Pause the sweep."),
+        _entry("resume", "resume_sweep", "write", "Resume the sweep."),
+    ]
+
+
+def _easysa_commands() -> list[dict[str, str]]:
+    """Commands confirmed in the EasySA command table and handlers."""
+    return [
+        _entry("version", "identify", "read", "Firmware version. EasySA4 on the Ultra, EasySA-Lite on the Basic."),
+        _entry("info", "read_device_info", "read", "Hardware and firmware info. The Version line names EasySA."),
+        _entry("help", "list_device_commands", "read", "Firmware help text."),
+        _entry("frequencies", "read_frequencies", "read", "Frequencies of the last sweep."),
+        _entry("data 0", "read_trace", "read", "Temporary trace levels."),
+        _entry("data 1", "read_trace", "read", "Stored trace levels."),
+        _entry("data 2", "read_trace", "read", "Live measurement levels."),
+        _entry("sweep", "read_sweep", "read", "Current sweep start, stop, and point count."),
+        _entry("trace", "read_trace_settings", "read", "Trace unit, scale, and reference level."),
+        _entry("rbw", "read_rbw", "read", "Current resolution bandwidth."),
+        _entry("status", "read_status", "read", "Paused or Resumed."),
+        _entry("marker", "read_markers", "read", "Enabled markers: id, index, frequency, and level."),
+        _entry("vbat", "read_battery", "read", "Battery voltage in millivolts."),
         _entry("refresh off", "connect", "write", "Restore the console after other PC apps. Sent on connect."),
         _entry(
             "sweep {start} {stop} [points]",
@@ -469,7 +530,7 @@ def _tools_for(profile_id: str, family: str, commands: list[dict[str, str]]) -> 
         name = command["tool"]
         if name in seen:
             continue
-        if profile_id != PROFILE_TINYSA and name in TINYSA_ONLY_TOOLS:
+        if profile_id not in SPECTRUM_PROFILES and name in TINYSA_ONLY_TOOLS:
             continue
         tools.append(
             {
@@ -479,7 +540,7 @@ def _tools_for(profile_id: str, family: str, commands: list[dict[str, str]]) -> 
             }
         )
         seen.add(name)
-    if profile_id == PROFILE_TINYSA:
+    if profile_id in SPECTRUM_PROFILES:
         for name, description in (
             ("read_device_info", "Read model, firmware, hardware info, battery voltage, and sweep status."),
             ("read_sweep", "Read the current sweep start, stop, and point count. Does not change the sweep."),

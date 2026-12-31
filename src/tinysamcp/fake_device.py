@@ -331,6 +331,73 @@ def _resize_series(values: list[float], points: int, fill: float) -> list[float]
     return resized
 
 
+class FakeEasySA(FakeTinySA):
+    """Background console for EasySA or EasySA Lite banners and replies."""
+
+    def __init__(self, model: str = "EasySA") -> None:
+        super().__init__(model)
+        self._thread = threading.Thread(target=self._serve, name="fake-easysa", daemon=True)
+        if model == "EasySA Lite":
+            self.points_max = 290
+            self.marker_max = 4
+            self.rbw_khz = 600.0
+        else:
+            self.points_max = 450
+            self.marker_max = 8
+            self.rbw_khz = 850.0
+        self.markers = {
+            marker_id: {"on": marker_id == 1, "index": 2 if marker_id == 1 else None,
+                        "frequency_hz": 150_000_000.0 if marker_id == 1 else None,
+                        "level": -22.0 if marker_id == 1 else None}
+            for marker_id in range(1, self.marker_max + 1)
+        }
+
+    def _body(self, line: str) -> str:
+        parts = line.split()
+        cmd = parts[0]
+        if cmd == "version":
+            if self.model == "EasySA Lite":
+                return "EasySA-Lite_0.7-test\r\n"
+            return "EasySA4_0.34-test\r\nHW Version:fake\r\n"
+        if cmd == "info":
+            board = "tinySA v0.3" if self.model == "EasySA Lite" else "tinySA ULTRA"
+            version = "EasySA-Lite_0.7-test" if self.model == "EasySA Lite" else "EasySA4_0.34-test"
+            return (
+                f"{board}\r\n"
+                "2019-2026 Copyright @Erik Kaashoek\r\n"
+                "SW licensed under GPL. See: https://github.com/erikkaashoek/tinySA\r\n"
+                f"Version: {version}\r\n"
+            )
+        if cmd == "help":
+            return (
+                "commands: version info help frequencies data trace rbw sweep "
+                "status vbat marker pause resume refresh\r\n"
+            )
+        if cmd == "data":
+            which = parts[1] if len(parts) > 1 else "2"
+            series = {"0": self.temp, "1": self.stored, "2": self.levels}.get(which)
+            if series is None:
+                return "data [0-2]\r\n"
+            return "".join(f"{value:e}\r\n" for value in series)
+        if cmd == "status":
+            return "Paused\r\n" if self.paused else "Resumed\r\n"
+        if cmd == "measure":
+            return "measure: not in EasySA, use the original tinySA firmware\r\n"
+        return super()._body(line)
+
+    def _marker_line(self, marker_id: int) -> str:
+        marker = self.markers[marker_id]
+        freq = marker["frequency_hz"] or 0
+        level = marker["level"] if marker["level"] is not None else 0.0
+        index = marker["index"] if marker["index"] is not None else 0
+        return f"{marker_id} {index} {freq:.0f} {level:.2e}\r\n"
+
+    def _marker_command(self, parts: list[str]) -> str:
+        if len(parts) == 3 and parts[1].isdigit() and not 1 <= int(parts[1]) <= self.marker_max:
+            return "?\r\n"
+        return super()._marker_command(parts)
+
+
 class FakeNanoVNA:
     """Background console for one listed NanoVNA firmware banner."""
 

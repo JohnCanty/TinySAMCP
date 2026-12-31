@@ -14,6 +14,7 @@ def test_page_reports_ready_without_radio():
         assert status["connected"] is False
         assert status["message"] == "No device is connected. Selected device: tinySA / tinySA Ultra. Ready to connect."
         assert "tinySA / tinySA Ultra" in page.text
+        assert "tinySA (EasySA)" in page.text
         assert "NanoVNA (Factory Firmware)" in page.text
         assert "NanoVNA (DipStick / DipStick Lite)" in page.text
         assert "NanoVNA (NanoVNApe)" in page.text

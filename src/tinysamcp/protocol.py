@@ -80,6 +80,8 @@ def classify_version(version_text: str) -> dict[str, str]:
     lowered = version_text.lower()
     if "nanovna" in lowered:
         raise_identify("That serial device identifies as a NanoVNA, not a tinySA.")
+    if "easysa" in lowered:
+        raise_identify("That serial device identifies as EasySA, not a stock tinySA.")
     if "tinysa4" in lowered or "ultra" in lowered:
         model = "tinySA Ultra"
         kind = "ultra"
@@ -142,6 +144,10 @@ def command_allowed(
     board: str | None = None,
 ) -> bool:
     """True when a console command is a read-only query this app will send."""
+    if profile == "easysa":
+        from tinysamcp.easysa import read_allowed
+
+        return read_allowed(command)
     if profile != "tinysa":
         from tinysamcp.profiles import nanovna_read_allowed
 
@@ -195,6 +201,10 @@ def is_write_command(
     board: str | None = None,
 ) -> bool:
     """True when a console command is a confirmed setter this app may send."""
+    if profile == "easysa":
+        from tinysamcp.easysa import write_allowed
+
+        return write_allowed(command, board)
     if profile != "tinysa":
         from tinysamcp.profiles import nanovna_write_allowed
 

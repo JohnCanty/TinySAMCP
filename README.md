@@ -5,17 +5,20 @@ TinySAMCP is a local Linux service that connects a selected USB analyzer and let
 The device selector chooses the firmware TinySAMCP expects:
 
 - tinySA / tinySA Ultra
+- tinySA (EasySA)
 - NanoVNA (Factory Firmware)
 - NanoVNA (DipStick / DipStick Lite)
 - NanoVNA (NanoVNApe)
 
-tinySA and tinySA Ultra keep the same read and write tools as before. The choice is stored in the running service and shown in connection status. Connect uses that profile. USB ID alone is not enough: tinySA and many NanoVNA units can share the STM32 CDC ID `0483:5740`. TinySAMCP reads the version and info banners. If a different listed device answers, the connection is refused and the reply names the device that answered. A NanoVNA is not treated as a tinySA.
+tinySA and tinySA Ultra keep the same read and write tools as before. EasySA is a separate selection for a tinySA running EasySA or EasySA Lite. The choice is stored in the running service and shown in connection status. Connect uses that profile. USB ID alone is not enough: tinySA and many NanoVNA units can share the STM32 CDC ID `0483:5740`. TinySAMCP reads the version and info banners. If a different listed device answers, the connection is refused and the reply names the device that answered. A NanoVNA is not treated as a tinySA. An EasySA banner is not treated as stock tinySA firmware.
 
 Read tools stay available. Write tools can change settings, but every write permission starts **off**. An AI cannot change a setting until you enable that permission on the status page. On a NanoVNA profile, a write also runs only when the firmware command is confirmed. Otherwise the tool refuses it and sends nothing.
 
 ## Credits
 
 Inspired by **Coffee and Ham Radios** and **TheSmokinApe**. TinySApe Companion is by TheSmokinApe. The tinySA firmware and USB console commands are by Erik Kaashoek.
+
+EasySA and EasySA Lite are by OE4JHW ([EasySA](https://github.com/AlpineRadioWaves/EasySA)). They replace the tinySA screens and keep the USB console.
 
 NanoVNA support uses public console behavior from:
 
@@ -31,6 +34,7 @@ This project is independent. It does not include firmware binaries, companion HT
 - Linux with Python 3.11 or newer
 - The selected analyzer, a USB data cable, and permission to open the serial port (often the `dialout` group)
 - For tinySA: firmware recent enough to answer `version`, `frequencies`, and `data` (V1.4302 or later is a safe baseline)
+- For EasySA: EasySA on a tinySA Ultra, or EasySA Lite on a tinySA Basic. Choose **tinySA (EasySA)**. Stock tinySA firmware uses **tinySA / tinySA Ultra**.
 - For DipStick Lite: set **PC link** to **USB**. With PC link on the serial port, some Lite builds can freeze when no computer is attached.
 - Close tinySA-App, NanoVNA-Saver, QtTinySA, or any other program that already has the USB port open
 
@@ -61,6 +65,8 @@ or:
 ```
 
 Then open [http://127.0.0.1:8765/](http://127.0.0.1:8765/). Choose the device, then connect. With no radio attached the page reports that no device is connected and names the selected device. As soon as a device is selected, the page lists that firmware's console commands and the write permissions that exist on it. tinySA / tinySA Ultra keeps the tinySA list. NanoVNA (Factory Firmware) lists the factory console until a radio answers. If that selection later identifies stock NanoVNA-D, the list follows the NanoVNA-D console, including `refresh off` and `sweep` with points. DipStick / DipStick Lite and NanoVNApe list the NanoVNA-D console. The write-permission list starts with every write tool off. A tinySA-only write such as RBW is not shown as a NanoVNA permission.
+
+tinySA (EasySA) lists the EasySA console commands TinySAMCP sends. The write-permission list starts with every write tool off: Set sweep, Set RBW, Set marker, Set trace settings, Pause sweep, and Resume sweep.
 
 The same process serves:
 
@@ -171,6 +177,7 @@ Every listed firmware uses the prompt `ch> `.
 | Profile | Identify | Sweep read | Commands TinySAMCP sends |
 | --- | --- | --- | --- |
 | tinySA / tinySA Ultra | `version`, plus `info` | `sweep`, `frequencies`, `data 0`/`1`/`2` | Existing tinySA reads and permitted writes. Connect sends `refresh off`. |
+| tinySA (EasySA) | `version` (`EasySA4_…` or `EasySA-Lite_…`), plus `info` | `sweep`, `frequencies`, `data 0`/`1`/`2` | EasySA reads and permitted writes confirmed in the EasySA command table: `sweep`, `rbw`, `marker`, `trace`, `pause`, `resume`. Connect sends `refresh off`. `status` answers `Paused` or `Resumed`. |
 | NanoVNA (Factory Firmware) | `version` and `info` | `sweep`, `frequencies`, `data 0` (S11), `data 1` (S21) | Factory firmware has no `refresh`, `rbw`, or `status`. `sweep` writes start and stop. Stock NanoVNA-D, identified by DiSlord / NanoVNA-D in `info` and no custom edition line, is accepted here and uses the NanoVNA-D console, including `refresh off` and `sweep` with points. |
 | NanoVNA (DipStick / DipStick Lite) | `version` and `info` (`Dude Tested` / `DipStick`) | same NanoVNA-D reads | Does not send `scan`. |
 | NanoVNA (NanoVNApe) | `version` and `info` (`NanoVNApe … by TheSmokinApe`) | same NanoVNA-D reads | `version` stays the NanoVNA-D number. The NanoVNApe line is in `info`. |
@@ -179,7 +186,9 @@ On NanoVNA, `read_trace` with `which` 0 or 2 returns S11. `which` 1 returns S21.
 
 Reads do not send `scan`. On some DipStick Lite builds, one `scan` command over USB has frozen the on-screen Tune and Antenna Check readings. The read path uses `frequencies` and `data` instead.
 
-If a tool has no confirmed command on the selected device, it says that this device does not support it and sends nothing. That includes `read_rbw`, `set_rbw`, `read_status`, and `set_trace_settings` on the NanoVNA profiles. Those MCP tool names stay callable so an AI still gets that refusal. The page lists the selected firmware's console commands and the writes that exist on that firmware. A NanoVNA selection does not show the tinySA tool list. NanoVNA `set_marker` accepts on, off, or a point index. Peak and frequency moves are tinySA commands.
+If a tool has no confirmed command on the selected device, it says that this device does not support it and sends nothing. That includes `read_rbw`, `set_rbw`, `read_status`, and `set_trace_settings` on the NanoVNA profiles. EasySA keeps those tools, because the EasySA handlers answer `rbw`, `status`, and `trace`.
+
+EasySA commands left out of TinySAMCP include `measure` (the handler prints that measure is not in EasySA), `scanraw` and `capture` (binary replies), `sd_read` (binary), `touchcal` and `touchtest` (they wait for a touch), `refresh on` / `refresh rle`, `ui`, and `jog`. Other spectrum writes such as `attenuate`, `mode`, and `output` exist in the EasySA table and stay outside this tool set, the same way the stock tinySA selection does not send them. Those MCP tool names stay callable so an AI still gets that refusal. The page lists the selected firmware's console commands and the writes that exist on that firmware. A NanoVNA selection does not show the tinySA tool list. NanoVNA `set_marker` accepts on, off, or a point index. Peak and frequency moves are tinySA commands.
 
 `connect` on tinySA, and on NanoVNA-D, DipStick, and NanoVNApe, sends `refresh off` so leftover remote-screen mode does not mix binary data into replies. Factory NanoVNA firmware has no `refresh` command, so connect does not send it there.
 
@@ -211,7 +220,7 @@ On DipStick Lite, `pause` is a confirmed command, but a PC `pause` has also left
 
 ## Tests
 
-Tests do not need a physical radio. Fake consoles speak the USB banners and a short sweep for tinySA and for each NanoVNA profile.
+Tests do not need a physical radio. Fake consoles speak the USB banners and a short sweep for tinySA, EasySA, and each NanoVNA profile.
 
 ```bash
 .venv/bin/pip install -e ".[dev]"
@@ -262,11 +271,12 @@ Log out and back in after that change.
 
 This repository's automated tests use fake consoles. A live radio is still needed to confirm:
 
-- USB enumeration of a real tinySA, tinySA Ultra, and each NanoVNA unit
-- Firmware banners and `info` text from current tinySA, factory NanoVNA, stock NanoVNA-D, DipStick, DipStick Lite, and NanoVNApe firmware
+- USB enumeration of a real tinySA, tinySA Ultra, EasySA, EasySA Lite, and each NanoVNA unit
+- Firmware banners and `info` text from current tinySA, EasySA, EasySA Lite, factory NanoVNA, stock NanoVNA-D, DipStick, DipStick Lite, and NanoVNApe firmware
 - Live `frequencies` / `data` reads during an actual sweep
 - Keypad-open and "Command timeout" behavior on tinySA
-- Battery voltage and marker readouts on hardware
-- Live write commands against current firmware
+- Battery voltage and marker readouts on hardware, including the EasySA marker line (`id index frequency level`)
+- Live write commands against current firmware, including EasySA RBW limits (0.2 to 850 kHz on EasySA, 0.2 to 600 kHz on EasySA Lite) and marker ids 1 to 8 on EasySA
+- That EasySA `status` returns `Paused` or `Resumed`
 - DipStick Lite with PC link set to USB, and that `frequencies` plus `data` leaves the on-screen readings updating
-- That a mismatched selector choice is refused on real hardware
+- That a mismatched selector choice is refused on real hardware, including stock tinySA versus EasySA
