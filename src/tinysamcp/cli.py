@@ -12,7 +12,7 @@ from tinysamcp.backend import DEFAULT_HOST, DEFAULT_PORT
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="tinysamcp",
-        description="Connect the selected tinySA, EasySA, or NanoVNA over USB and expose it to an AI through MCP.",
+        description="Connect the selected tinySA, EasySA, NanoVNA, or RigExpert over USB and expose it to an AI through MCP.",
     )
     parser.add_argument("--version", action="version", version=f"TinySAMCP {__version__}")
     sub = parser.add_subparsers(dest="command")

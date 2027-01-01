@@ -18,6 +18,8 @@ def test_page_reports_ready_without_radio():
         assert "NanoVNA (Factory Firmware)" in page.text
         assert "NanoVNA (DipStick / DipStick Lite)" in page.text
         assert "NanoVNA (NanoVNApe)" in page.text
+        assert "RigExpert (Default Firmware)" in page.text
+        assert "RigExpert (MATCHDAY Firmware)" in page.text
         tools_payload = client.get("/api/tools").json()
         tools = tools_payload["tools"]
         names = [item["name"] for item in tools]

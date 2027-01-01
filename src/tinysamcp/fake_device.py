@@ -607,6 +607,199 @@ class FakeNanoVNA:
         os.write(self.master_fd, text.encode("ascii"))
 
 
+class FakeRigExpert:
+    """Serial COM fake for RigExpert Default Firmware.
+
+    Speaks VER, OK after FQ and SW, and comma-separated FRX or FDB rows.
+    AntScope2 sends FQ and SW in hertz and reads reply frequencies in MHz.
+    """
+
+    def __init__(self, model: str = "AA-54") -> None:
+        self.model = model
+        self.master_fd, self.slave_fd = pty.openpty()
+        tty.setraw(self.slave_fd)
+        self.path = os.ttyname(self.slave_fd)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._serve, name="fake-rigexpert", daemon=True)
+        self.center_hz = 15_000_000.0
+        self.span_hz = 10_000_000.0
+        self.points = 5
+        self.stopped = False
+        self.commands: list[str] = []
+
+    def start(self) -> "FakeRigExpert":
+        self._thread.start()
+        time.sleep(0.05)
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+        try:
+            os.write(self.master_fd, b"\n")
+        except OSError:
+            pass
+        self._thread.join(timeout=1.0)
+        for fd in (self.master_fd, self.slave_fd):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    def __enter__(self) -> "FakeRigExpert":
+        return self.start()
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+    def _serve(self) -> None:
+        buf = bytearray()
+        while not self._stop.is_set():
+            ready, _, _ = select.select([self.master_fd], [], [], 0.1)
+            if not ready:
+                continue
+            try:
+                chunk = os.read(self.master_fd, 256)
+            except OSError:
+                break
+            if not chunk:
+                continue
+            buf.extend(chunk)
+            while True:
+                end = _line_end(buf)
+                if end is None:
+                    break
+                raw = bytes(buf[:end])
+                del buf[: end + 1]
+                while buf[:1] in (b"\n", b"\r"):
+                    del buf[:1]
+                line = raw.decode("ascii", errors="replace").strip()
+                if not line:
+                    continue
+                self.commands.append(line)
+                self._reply(line)
+
+    def _reply(self, line: str) -> None:
+        upper = line.upper()
+        if upper == "VER":
+            self._write(f"{self.model} 123 REV 1\r\n")
+            return
+        if upper.startswith("FQ"):
+            try:
+                self.center_hz = float(line[2:])
+            except ValueError:
+                self._write("ERROR\r\n")
+                return
+            self._write("OK\r\n")
+            return
+        if upper.startswith("SW"):
+            try:
+                self.span_hz = float(line[2:])
+            except ValueError:
+                self._write("ERROR\r\n")
+                return
+            self._write("OK\r\n")
+            return
+        if upper.startswith("FRX") or upper.startswith("FDB"):
+            try:
+                points = int(line[3:] or "1")
+            except ValueError:
+                self._write("ERROR\r\n")
+                return
+            self.points = max(1, points)
+            self.stopped = False
+            self._write("OK\r\n")
+            start = self.center_hz - self.span_hz / 2.0
+            step = 0.0 if self.points == 1 else self.span_hz / (self.points - 1)
+            for index in range(self.points):
+                fq_mhz = (start + index * step) / 1_000_000.0
+                if upper.startswith("FDB"):
+                    self._write(f"{fq_mhz:.6f},-12.0,0.0\r\n")
+                else:
+                    self._write(f"{fq_mhz:.6f},50.0,0.0\r\n")
+            return
+        if upper == "OFF":
+            self.stopped = True
+            self._write("OK\r\n")
+            return
+        self._write("ERROR\r\n")
+
+    def _write(self, text: str) -> None:
+        os.write(self.master_fd, text.encode("ascii"))
+
+
+class FakeMatchdayHid:
+    """In-memory HID fake for MATCHDAY VER and FULLINFO."""
+
+    def __init__(self, serial: str = "180012345", version: str = "1.15.0a", name: str = "Match") -> None:
+        self.serial = serial
+        self.version = version
+        self.name = name
+        self.path = "hid:fake-matchday"
+        self.commands: list[str] = []
+        self._out = bytearray()
+        self._lock = threading.Lock()
+
+    def start(self) -> "FakeMatchdayHid":
+        from tinysamcp.rigexpert_link import FAKE_PORTS
+
+        FAKE_PORTS[self.path] = self
+        return self
+
+    def stop(self) -> None:
+        from tinysamcp.rigexpert_link import FAKE_PORTS
+
+        FAKE_PORTS.pop(self.path, None)
+
+    def close(self) -> None:
+        return None
+
+    @property
+    def in_waiting(self) -> int:
+        with self._lock:
+            return len(self._out)
+
+    def write(self, data: bytes) -> int:
+        payload = data
+        if payload and payload[0] == 7:
+            payload = payload[1:]
+        if not payload:
+            return len(data)
+        count = payload[0]
+        command = payload[1 : 1 + count].decode("ascii", errors="replace").strip()
+        self.commands.append(command)
+        upper = command.upper()
+        if upper == "VER":
+            self._queue(f"{self.serial},{self.version},LIC3\r\n")
+        elif upper == "FULLINFO":
+            self._queue(f"NAME\t{self.name}\r\nHW\tTest\r\n")
+        else:
+            self._queue("ERROR\r\n")
+        return len(data)
+
+    def read(self, size: int = 1) -> bytes:
+        with self._lock:
+            if not self._out:
+                return b""
+            chunk = bytes(self._out[:64])
+            del self._out[:64]
+            return chunk
+
+    def _queue(self, text: str) -> None:
+        raw = text.encode("ascii")
+        report = bytearray(64)
+        report[0] = 7
+        report[1] = len(raw)
+        report[2 : 2 + len(raw)] = raw
+        with self._lock:
+            self._out.extend(report)
+
+    def __enter__(self) -> "FakeMatchdayHid":
+        return self.start()
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+
 def _resize_pairs(values: list[tuple[float, float]], points: int) -> list[tuple[float, float]]:
     if points <= 0:
         return []

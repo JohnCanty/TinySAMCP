@@ -45,6 +45,8 @@ PROFILE_EASYSA = "easysa"
 PROFILE_FACTORY = "nanovna-factory"
 PROFILE_DIPSTICK = "nanovna-dipstick"
 PROFILE_NANOVNAPE = "nanovna-nanovnape"
+PROFILE_RIGEXPERT = "rigexpert-default"
+PROFILE_MATCHDAY = "rigexpert-matchday"
 
 DEFAULT_PROFILE = PROFILE_TINYSA
 
@@ -54,6 +56,8 @@ PROFILES: tuple[dict[str, str], ...] = (
     {"id": PROFILE_FACTORY, "label": "NanoVNA (Factory Firmware)"},
     {"id": PROFILE_DIPSTICK, "label": "NanoVNA (DipStick / DipStick Lite)"},
     {"id": PROFILE_NANOVNAPE, "label": "NanoVNA (NanoVNApe)"},
+    {"id": PROFILE_RIGEXPERT, "label": "RigExpert (Default Firmware)"},
+    {"id": PROFILE_MATCHDAY, "label": "RigExpert (MATCHDAY Firmware)"},
 )
 
 # tinySA-style spectrum consoles. EasySA keeps that console.
@@ -63,6 +67,7 @@ PROFILE_IDS = tuple(item["id"] for item in PROFILES)
 PROFILE_LABELS = {item["id"]: item["label"] for item in PROFILES}
 
 NANOVNA_PROFILES = {PROFILE_FACTORY, PROFILE_DIPSTICK, PROFILE_NANOVNAPE}
+RIGEXPERT_PROFILES = {PROFILE_RIGEXPERT, PROFILE_MATCHDAY}
 
 # Reads confirmed on every listed NanoVNA firmware.
 NANOVNA_READ_COMMANDS = {
@@ -99,6 +104,12 @@ def classify_banner(version_text: str, info_text: str = "") -> dict[str, str] | 
     blob = f"{version_text}\n{info_text}".lower()
     first = version_text.strip().splitlines()[0] if version_text.strip() else ""
     firmware = first or version_text.strip()
+    from tinysamcp.rigexpert import classify_rigexpert, looks_like_rigexpert
+
+    if looks_like_rigexpert(version_text, info_text):
+        identified = classify_rigexpert(version_text, info_text, PROFILE_RIGEXPERT)
+        if identified:
+            return identified
     if "nanovnape" in blob:
         return {
             "profile": PROFILE_NANOVNAPE,
@@ -287,6 +298,10 @@ def default_family(profile_id: str) -> str:
         return "easysa"
     if profile_id == PROFILE_FACTORY:
         return "factory"
+    if profile_id == PROFILE_RIGEXPERT:
+        return "rigexpert"
+    if profile_id == PROFILE_MATCHDAY:
+        return "matchday"
     return "dislord"
 
 
@@ -326,11 +341,20 @@ def write_tools_for(
 
     family = family or default_family(profile_id)
     listed: list[dict[str, str]] = []
+    if profile_id == PROFILE_MATCHDAY:
+        return listed
     for item in WRITE_TOOLS:
+        if profile_id in RIGEXPERT_PROFILES and item["name"] not in {"set_sweep", "pause_sweep"}:
+            continue
         if profile_id not in SPECTRUM_PROFILES and item["name"] in TINYSA_ONLY_TOOLS:
             continue
         row = dict(item)
-        if profile_id not in SPECTRUM_PROFILES and item["name"] == "set_sweep":
+        if profile_id == PROFILE_RIGEXPERT and item["name"] == "set_sweep":
+            row["description"] = "Set the RigExpert center and span with FQ and SW."
+        elif profile_id == PROFILE_RIGEXPERT and item["name"] == "pause_sweep":
+            row["label"] = "Stop measurement"
+            row["description"] = "Send off to stop the measurement."
+        elif profile_id not in SPECTRUM_PROFILES and item["name"] == "set_sweep":
             if family == "factory":
                 row["description"] = "Set sweep start and stop."
             else:
@@ -338,12 +362,20 @@ def write_tools_for(
         if profile_id not in SPECTRUM_PROFILES and item["name"] == "set_marker":
             row["description"] = "Turn a marker on or off, or move it to a point index."
         listed.append(row)
-    if profile_id not in SPECTRUM_PROFILES:
+    if profile_id in NANOVNA_PROFILES:
         listed.extend(nanovna_write_tools(console_for(profile_id, family, board)))
     return listed
 
 
 def _catalog_note(profile_id: str, family: str) -> str:
+    if profile_id == PROFILE_MATCHDAY:
+        from tinysamcp.rigexpert import catalog_note
+
+        return catalog_note(profile_id)
+    if profile_id == PROFILE_RIGEXPERT:
+        from tinysamcp.rigexpert import catalog_note
+
+        return catalog_note(profile_id)
     if profile_id == PROFILE_EASYSA:
         return (
             "EasySA and EasySA Lite console commands, checked against the EasySA firmware. "
@@ -374,6 +406,14 @@ def _catalog_note(profile_id: str, family: str) -> str:
 
 
 def _commands_for(profile_id: str, family: str, board: str | None = None) -> list[dict[str, str]]:
+    if profile_id == PROFILE_MATCHDAY:
+        from tinysamcp.rigexpert import matchday_commands
+
+        return matchday_commands()
+    if profile_id == PROFILE_RIGEXPERT:
+        from tinysamcp.rigexpert import default_commands
+
+        return default_commands()
     if profile_id == PROFILE_EASYSA:
         return _easysa_commands()
     if profile_id == PROFILE_TINYSA:
@@ -532,6 +572,17 @@ def _tools_for(profile_id: str, family: str, commands: list[dict[str, str]]) -> 
             continue
         if profile_id not in SPECTRUM_PROFILES and name in TINYSA_ONLY_TOOLS:
             continue
+        if profile_id in RIGEXPERT_PROFILES and name in {
+            "read_sweep",
+            "read_trace_settings",
+            "read_frequencies",
+            "read_markers",
+            "read_battery",
+            "list_device_commands",
+            "set_marker",
+            "resume_sweep",
+        }:
+            continue
         tools.append(
             {
                 "name": name,
@@ -540,6 +591,26 @@ def _tools_for(profile_id: str, family: str, commands: list[dict[str, str]]) -> 
             }
         )
         seen.add(name)
+    if profile_id in RIGEXPERT_PROFILES:
+        extras = (
+            ("read_device_info", "Read model, firmware, and hardware info."),
+            ("read_trace", "Read a RigExpert R/X measurement, or S21 when which is 1."),
+        )
+        if profile_id == PROFILE_MATCHDAY:
+            extras = (
+                ("read_device_info", "Read MATCH identity from VER and FULLINFO."),
+            )
+        if profile_id == PROFILE_RIGEXPERT:
+            extras = extras + (
+                ("read_frequencies", "Read frequencies from an R/X measurement."),
+                ("set_sweep", "Set center and span with FQ and SW. Needs the set_sweep permission."),
+                ("pause_sweep", "Send off to stop the measurement. Needs the pause_sweep permission."),
+            )
+        for name, description in extras:
+            if name not in seen:
+                tools.append({"name": name, "description": description})
+                seen.add(name)
+        return tools
     if profile_id in SPECTRUM_PROFILES:
         for name, description in (
             ("read_device_info", "Read model, firmware, hardware info, battery voltage, and sweep status."),

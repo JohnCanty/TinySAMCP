@@ -9,8 +9,10 @@ The device selector chooses the firmware TinySAMCP expects:
 - NanoVNA (Factory Firmware)
 - NanoVNA (DipStick / DipStick Lite)
 - NanoVNA (NanoVNApe)
+- RigExpert (Default Firmware)
+- RigExpert (MATCHDAY Firmware)
 
-tinySA and tinySA Ultra keep the same read and write tools as before. EasySA is a separate selection for a tinySA running EasySA or EasySA Lite. The choice is stored in the running service and shown in connection status. Connect uses that profile. USB ID alone is not enough: tinySA and many NanoVNA units can share the STM32 CDC ID `0483:5740`. TinySAMCP reads the version and info banners. If a different listed device answers, the connection is refused and the reply names the device that answered. A NanoVNA is not treated as a tinySA. An EasySA banner is not treated as stock tinySA firmware.
+tinySA and tinySA Ultra keep the same read and write tools as before. EasySA is a separate selection for a tinySA running EasySA or EasySA Lite. The two RigExpert selections stay separate. The choice is stored in the running service and shown in connection status. Connect uses that profile. USB ID alone is not enough: tinySA and many NanoVNA units can share the STM32 CDC ID `0483:5740`, and RigExpert HID units share `0483:A1DE`. TinySAMCP reads the firmware banner. If a different listed device answers, the connection is refused and the reply names the device that answered. A NanoVNA is not treated as a tinySA. An EasySA banner is not treated as stock tinySA firmware. A MATCH answering the MATCHDAY selection is not treated as a serial AA-series analyzer, and the other way around.
 
 Read tools stay available. Write tools can change settings, but every write permission starts **off**. An AI cannot change a setting until you enable that permission on the status page. On a NanoVNA profile, a write also runs only when the firmware command is confirmed. Otherwise the tool refuses it and sends nothing.
 
@@ -27,6 +29,8 @@ NanoVNA support uses public console behavior from:
 - DipStick and DipStick Lite by HamRadioDude ([NanoVNA-DipStick](https://github.com/HamRadioDude/NanoVNA-DipStick)). DipStick Lite is the 2.8 inch NanoVNA-H build.
 - NanoVNApe by TheSmokinApe / Coffee and Ham Radios ([NanoVNApe for NanoVNA-H4](https://github.com/CoffeeAndHamRadios/NanoVNApe-for-NanoVNA-H4))
 
+RigExpert Default Firmware uses the communication API in [AntScope2](https://github.com/rigexpert/AntScope2): serial COM text commands and USB HID report 7. RigExpert (MATCHDAY Firmware) uses only the MATCH identity reads documented by [MATCHDAY](https://github.com/ur8us/rigexpert-matchday): `VER` and `FULLINFO`. MATCHDAY is a MATCH firmware updater. It does not document the measurement commands, so that selection does not send them.
+
 This project is independent. It does not include firmware binaries, companion HTML, or manuals from those projects.
 
 ## What you need
@@ -36,12 +40,16 @@ This project is independent. It does not include firmware binaries, companion HT
 - For tinySA: firmware recent enough to answer `version`, `frequencies`, and `data` (V1.4302 or later is a safe baseline)
 - For EasySA: EasySA on a tinySA Ultra, or EasySA Lite on a tinySA Basic. Choose **tinySA (EasySA)**. Stock tinySA firmware uses **tinySA / tinySA Ultra**.
 - For DipStick Lite: set **PC link** to **USB**. With PC link on the serial port, some Lite builds can freeze when no computer is attached.
-- Close tinySA-App, NanoVNA-Saver, QtTinySA, or any other program that already has the USB port open
+- For RigExpert (Default Firmware): an analyzer that answers the AntScope2 COM or HID text commands. Serial units use 38400 baud, or 115200 when the banner is an AA-230 ZOOM. HID units use `0483:A1DE`.
+- For RigExpert (MATCHDAY Firmware): a MATCH that answers HID `VER` and `FULLINFO`. MATCH U is refused on that selection.
+- Close tinySA-App, NanoVNA-Saver, QtTinySA, AntScope, FlashTool, MATCHDAY, or any other program that already has the USB port open
 
 USB IDs used when listing ports:
 
 - `0483:5740` — original tinySA, older Ultra firmware, and many NanoVNA units
 - `1781:0A44` — tinySA Ultra firmware V1.4273 and later
+- `0483:A1DE` — RigExpert HID application
+- `0483:A1DA` — RigExpert HID bootloader
 
 The port list can only mark a likely analyzer. The banner check happens at connect.
 
@@ -157,22 +165,22 @@ Use absolute paths. Restart the client after editing its config.
 | `read_trace_settings` | Trace settings text, without changing them |
 | `read_rbw` | Current resolution bandwidth on tinySA. NanoVNA profiles report that the device does not support it |
 | `read_frequencies` | Frequencies of the last sweep |
-| `read_trace` | tinySA frequencies and levels, or NanoVNA S11/S21 magnitude |
+| `read_trace` | tinySA frequencies and levels, NanoVNA S11/S21 magnitude, or RigExpert Default Firmware R/X. `which` 1 reads S21 with `FDB`. MATCHDAY reports that the selection does not support it |
 | `read_status` | Sweep paused or running on tinySA. NanoVNA profiles report that the device does not support it |
 | `read_markers` | Marker readout |
 | `read_battery` | Battery voltage |
 | `list_device_commands` | Firmware `help` text |
-| `set_sweep` | Set sweep start and stop. Point count is sent only when that firmware's `sweep` command accepts it |
+| `set_sweep` | Set sweep start and stop. Point count is sent only when that firmware's `sweep` command accepts it. RigExpert Default Firmware sends `FQ` and `SW` in Hz |
 | `set_rbw` | tinySA only (`rbw auto\|value`) |
 | `set_marker` | tinySA marker command, or NanoVNA `marker` on, off, or point index |
 | `set_trace_settings` | tinySA only (`trace …`) |
-| `pause_sweep` | Pause the sweep (`pause`) |
+| `pause_sweep` | Pause the sweep (`pause`). RigExpert Default Firmware sends `off` |
 | `resume_sweep` | Resume the sweep (`resume`) |
 | NanoVNA write tools | One tool per confirmed text write on the selected firmware. The tool name is the firmware command. Each needs its own permission. |
 
 ## USB console commands
 
-Every listed firmware uses the prompt `ch> `.
+tinySA, EasySA, and NanoVNA consoles use the prompt `ch> `. RigExpert has no `ch> ` prompt.
 
 | Profile | Identify | Sweep read | Commands TinySAMCP sends |
 | --- | --- | --- | --- |
@@ -181,12 +189,16 @@ Every listed firmware uses the prompt `ch> `.
 | NanoVNA (Factory Firmware) | `version` and `info` | `sweep`, `frequencies`, `data 0` (S11), `data 1` (S21) | Factory firmware has no `refresh`, `rbw`, or `status`. `sweep` writes start and stop. Stock NanoVNA-D, identified by DiSlord / NanoVNA-D in `info` and no custom edition line, is accepted here and uses the NanoVNA-D console, including `refresh off` and `sweep` with points. |
 | NanoVNA (DipStick / DipStick Lite) | `version` and `info` (`Dude Tested` / `DipStick`) | same NanoVNA-D reads | Does not send `scan`. |
 | NanoVNA (NanoVNApe) | `version` and `info` (`NanoVNApe … by TheSmokinApe`) | same NanoVNA-D reads | `version` stays the NanoVNA-D number. The NanoVNApe line is in `info`. |
+| RigExpert (Default Firmware) | `VER`, plus `FULLINFO` on HID | `FRX` for R/X, `FDB` for S21 | AntScope2 COM and HID text commands: `VER`, `FULLINFO` on HID, `FQ`, `SW`, `FRX`, `FDB`, and `off`. `FQ` and `SW` are hertz. FRX and FDB frequencies are MHz. |
+| RigExpert (MATCHDAY Firmware) | HID `VER` and `FULLINFO` | none | MATCH identity only. MATCHDAY does not send measurement or sweep commands. |
 
 On NanoVNA, `read_trace` with `which` 0 or 2 returns S11. `which` 1 returns S21. TinySAMCP does not send `data 2` on these profiles, because that index is calibration data.
 
 Reads do not send `scan`. On some DipStick Lite builds, one `scan` command over USB has frozen the on-screen Tune and Antenna Check readings. The read path uses `frequencies` and `data` instead.
 
 If a tool has no confirmed command on the selected device, it says that this device does not support it and sends nothing. That includes `read_rbw`, `set_rbw`, `read_status`, and `set_trace_settings` on the NanoVNA profiles. EasySA keeps those tools, because the EasySA handlers answer `rbw`, `status`, and `trace`.
+
+RigExpert Default Firmware leaves out commands that AntScope2 uses outside a measurement read: `RESET`, `BOOTLOADER`, and `REBOOT` (firmware update or license restart), `cals`, `calt`, `calrl`, and `CALFIVEKOHM` (calibration), `screenshot` (binary capture), `FLASHH` and `FLASHFRX` (stored measurements with no confirmed text table), `EFRX` (user-data mode), `ping` (keepalive), license blobs, the BLE binary protocol, and the AA-55 packed serial protocol used after AA-55 firmware 125. MATCHDAY leaves out `FQ`, `SW`, `FRX`, `FDB`, and `off` because that updater does not send them, and it leaves out `RESET` and bootloader commands 1, 3, 4, 5, and 6 because those only start or carry a firmware flash. MATCHDAY also rejects MATCH U prefixes 1801 and 1811.
 
 EasySA commands left out of TinySAMCP include `measure` (the handler prints that measure is not in EasySA), `scanraw` and `capture` (binary replies), `sd_read` (binary), `touchcal` and `touchtest` (they wait for a touch), `refresh on` / `refresh rle`, `ui`, and `jog`. Other spectrum writes such as `attenuate`, `mode`, and `output` exist in the EasySA table and stay outside this tool set, the same way the stock tinySA selection does not send them. Those MCP tool names stay callable so an AI still gets that refusal. The page lists the selected firmware's console commands and the writes that exist on that firmware. A NanoVNA selection does not show the tinySA tool list. NanoVNA `set_marker` accepts on, off, or a point index. Peak and frequency moves are tinySA commands.
 
@@ -220,7 +232,7 @@ On DipStick Lite, `pause` is a confirmed command, but a PC `pause` has also left
 
 ## Tests
 
-Tests do not need a physical radio. Fake consoles speak the USB banners and a short sweep for tinySA, EasySA, and each NanoVNA profile.
+Tests do not need a physical radio. Fake consoles speak the USB banners and a short sweep for tinySA, EasySA, and each NanoVNA profile. A fake RigExpert COM port answers `VER`, `FQ`, `SW`, `FRX`, `FDB`, and `off`. A fake MATCH HID port answers `VER` and `FULLINFO`.
 
 ```bash
 .venv/bin/pip install -e ".[dev]"
@@ -280,3 +292,8 @@ This repository's automated tests use fake consoles. A live radio is still neede
 - That EasySA `status` returns `Paused` or `Resumed`
 - DipStick Lite with PC link set to USB, and that `frequencies` plus `data` leaves the on-screen readings updating
 - That a mismatched selector choice is refused on real hardware, including stock tinySA versus EasySA
+- USB enumeration, `VER` banners, and HID `FULLINFO` from a real RigExpert, including MATCH
+- Live `FRX` and `FDB` rows, and that reply frequencies are MHz on that unit
+- COM baud 38400, and 115200 on AA-230 ZOOM
+- AA-55 units whose firmware is newer than 125, which AntScope2 talks to with a packed serial protocol that TinySAMCP does not send
+- That `FQ`, `SW`, and `off` change a real analyzer only after the matching write permission is on

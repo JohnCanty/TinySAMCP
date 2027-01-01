@@ -148,6 +148,13 @@ def command_allowed(
         from tinysamcp.easysa import read_allowed
 
         return read_allowed(command)
+    if profile in {"rigexpert-default", "rigexpert-matchday"}:
+        from tinysamcp.rigexpert import read_allowed
+
+        transport = "hid" if family == "matchday" or board == "hid" else "com"
+        if profile == "rigexpert-matchday":
+            transport = "hid"
+        return read_allowed(command, profile, transport)
     if profile != "tinysa":
         from tinysamcp.profiles import nanovna_read_allowed
 
@@ -205,6 +212,10 @@ def is_write_command(
         from tinysamcp.easysa import write_allowed
 
         return write_allowed(command, board)
+    if profile in {"rigexpert-default", "rigexpert-matchday"}:
+        from tinysamcp.rigexpert import write_allowed
+
+        return write_allowed(command, profile)
     if profile != "tinysa":
         from tinysamcp.profiles import nanovna_write_allowed
 
