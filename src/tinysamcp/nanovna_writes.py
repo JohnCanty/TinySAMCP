@@ -858,7 +858,6 @@ def _plain_hz(token: str) -> bool:
 def left_out() -> list[dict[str, str]]:
     """Commands the source registers but this app does not send, and why."""
     return [
-        {"command": "capture", "reason": "The reply is raw screen pixels, not a text console reply."},
         {"command": "scan_bin", "reason": "The reply is binary."},
         {"command": "sd_read", "reason": "The reply is a binary size followed by file bytes."},
         {"command": "touchcal", "reason": "The command waits for a touch on the analyzer screen."},

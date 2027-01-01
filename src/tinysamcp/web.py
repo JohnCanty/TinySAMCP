@@ -87,6 +87,17 @@ def create_app(session: AnalyzerSession | None = None):
     mcp.custom_route("/api/markers", methods=["GET"])(api(lambda request: session.read_markers()))
     mcp.custom_route("/api/battery", methods=["GET"])(api(lambda request: session.read_battery()))
     mcp.custom_route("/api/help", methods=["GET"])(api(lambda request: session.list_device_commands()))
+    mcp.custom_route("/api/screenshot", methods=["GET"])(api(lambda request: session.capture_screenshot()))
+
+    @mcp.custom_route("/api/screenshot.png", methods=["GET"])
+    async def screenshot_png(request: Request) -> Response:
+        try:
+            png = session.last_screenshot_png()
+        except TinySAError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        return Response(png, media_type="image/png")
 
     def read_trace(request: Request) -> dict[str, Any]:
         which = int(request.query_params.get("which", "2"))

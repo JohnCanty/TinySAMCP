@@ -14,6 +14,8 @@ The device selector chooses the firmware TinySAMCP expects:
 
 tinySA and tinySA Ultra keep the same read and write tools as before. EasySA is a separate selection for a tinySA running EasySA or EasySA Lite. The two RigExpert selections stay separate. The choice is stored in the running service and shown in connection status. Connect uses that profile. USB ID alone is not enough: tinySA and many NanoVNA units can share the STM32 CDC ID `0483:5740`, and RigExpert HID units share `0483:A1DE`. TinySAMCP reads the firmware banner. If a different listed device answers, the connection is refused and the reply names the device that answered. A NanoVNA is not treated as a tinySA. An EasySA banner is not treated as stock tinySA firmware. A MATCH answering the MATCHDAY selection is not treated as a serial AA-series analyzer, and the other way around.
 
+`capture_screenshot` is a read. On tinySA, EasySA, and the listed NanoVNA firmwares it sends `capture` and turns the binary reply into a PNG the page and an MCP client can use. RigExpert Default Firmware sends `screenshot` only when AntScope2 can build an image: HID models with a nonzero screen, and serial AA-230 ZOOM or AA-55 ZOOM. MATCHDAY, models AntScope2 marks 0×0, and other serial models are refused and nothing is sent. The AA-55 packed protocol is not used.
+
 Read tools stay available. Write tools can change settings, but every write permission starts **off**. An AI cannot change a setting until you enable that permission on the status page. On a NanoVNA profile, a write also runs only when the firmware command is confirmed. Otherwise the tool refuses it and sends nothing.
 
 ## Credits
@@ -198,9 +200,9 @@ Reads do not send `scan`. On some DipStick Lite builds, one `scan` command over 
 
 If a tool has no confirmed command on the selected device, it says that this device does not support it and sends nothing. That includes `read_rbw`, `set_rbw`, `read_status`, and `set_trace_settings` on the NanoVNA profiles. EasySA keeps those tools, because the EasySA handlers answer `rbw`, `status`, and `trace`.
 
-RigExpert Default Firmware leaves out commands that AntScope2 uses outside a measurement read: `RESET`, `BOOTLOADER`, and `REBOOT` (firmware update or license restart), `cals`, `calt`, `calrl`, and `CALFIVEKOHM` (calibration), `screenshot` (binary capture), `FLASHH` and `FLASHFRX` (stored measurements with no confirmed text table), `EFRX` (user-data mode), `ping` (keepalive), license blobs, the BLE binary protocol, and the AA-55 packed serial protocol used after AA-55 firmware 125. MATCHDAY leaves out `FQ`, `SW`, `FRX`, `FDB`, and `off` because that updater does not send them, and it leaves out `RESET` and bootloader commands 1, 3, 4, 5, and 6 because those only start or carry a firmware flash. MATCHDAY also rejects MATCH U prefixes 1801 and 1811.
+RigExpert Default Firmware leaves out commands that AntScope2 uses outside a measurement read: `RESET`, `BOOTLOADER`, and `REBOOT` (firmware update or license restart), `cals`, `calt`, `calrl`, and `CALFIVEKOHM` (calibration), `FLASHH` and `FLASHFRX` (stored measurements with no confirmed text table), `EFRX` (user-data mode), `ping` (keepalive), license blobs, the BLE binary protocol, and the AA-55 packed serial protocol used after AA-55 firmware 125. MATCHDAY leaves out `FQ`, `SW`, `FRX`, `FDB`, and `off` because that updater does not send them, and it leaves out `RESET` and bootloader commands 1, 3, 4, 5, and 6 because those only start or carry a firmware flash. MATCHDAY also rejects MATCH U prefixes 1801 and 1811.
 
-EasySA commands left out of TinySAMCP include `measure` (the handler prints that measure is not in EasySA), `scanraw` and `capture` (binary replies), `sd_read` (binary), `touchcal` and `touchtest` (they wait for a touch), `refresh on` / `refresh rle`, `ui`, and `jog`. Other spectrum writes such as `attenuate`, `mode`, and `output` exist in the EasySA table and stay outside this tool set, the same way the stock tinySA selection does not send them. Those MCP tool names stay callable so an AI still gets that refusal. The page lists the selected firmware's console commands and the writes that exist on that firmware. A NanoVNA selection does not show the tinySA tool list. NanoVNA `set_marker` accepts on, off, or a point index. Peak and frequency moves are tinySA commands.
+EasySA commands left out of TinySAMCP include `measure` (the handler prints that measure is not in EasySA), `scanraw` (binary), `sd_read` (binary), `touchcal` and `touchtest` (they wait for a touch), `refresh on` / `refresh rle`, `ui`, and `jog`. Other spectrum writes such as `attenuate`, `mode`, and `output` exist in the EasySA table and stay outside this tool set, the same way the stock tinySA selection does not send them. Those MCP tool names stay callable so an AI still gets that refusal. The page lists the selected firmware's console commands and the writes that exist on that firmware. A NanoVNA selection does not show the tinySA tool list. NanoVNA `set_marker` accepts on, off, or a point index. Peak and frequency moves are tinySA commands.
 
 `connect` on tinySA, and on NanoVNA-D, DipStick, and NanoVNApe, sends `refresh off` so leftover remote-screen mode does not mix binary data into replies. Factory NanoVNA firmware has no `refresh` command, so connect does not send it there.
 
@@ -222,7 +224,7 @@ Factory Firmware writes include `freq`, `offset`, `dac`, `bandwidth`, `port`, `g
 
 `scan` is a write with its own permission. Reads still use `frequencies` and `data`, not `scan`. Destructive writes `reset`, `clearconfig`, and `sd_delete` stay off until enabled. `clearconfig` is sent only with the key `1234`.
 
-Commands left out because the text console cannot use them, or the default build does not register them, include `capture`, `scan_bin`, `sd_read`, `touchcal`, `touchtest`, and `usart`. The NanoRFE NanoVNA V2 binary register protocol is not used.
+Commands left out because the text console cannot use them, or the default build does not register them, include `scan_bin`, `sd_read`, `touchcal`, `touchtest`, and `usart`. Screen capture uses `capture` and returns a PNG. The NanoRFE NanoVNA V2 binary register protocol is not used.
 
 On the status page, turn one permission on, use **Enable all**, or use **Disable all**. The page shows which write tools are currently allowed. `connection_status` reports the same permission state. A disabled write tool returns an error and sends nothing to the radio. Restarting the service turns every write permission off again.
 
@@ -297,3 +299,7 @@ This repository's automated tests use fake consoles. A live radio is still neede
 - COM baud 38400, and 115200 on AA-230 ZOOM
 - AA-55 units whose firmware is newer than 125, which AntScope2 talks to with a packed serial protocol that TinySAMCP does not send
 - That `FQ`, `SW`, and `off` change a real analyzer only after the matching write permission is on
+- A live `capture` from a real tinySA, tinySA Ultra, EasySA, factory NanoVNA, DipStick, DipStick Lite, and NanoVNApe, including RGB565 byte order and, on Ultra, EasySA, and DipStick, an RLE8 reply when `capture` is sent with an argument
+- Portrait DipStick rotation after the firmware reads the panel in landscape
+- A live RigExpert `screenshot` on HID models AntScope2 can image, and on serial AA-230 ZOOM and AA-55 ZOOM, including Stick serial prefixes that choose the pixel layout
+- That MATCHDAY, 0×0 models, and other serial RigExpert models refuse the screenshot and send nothing

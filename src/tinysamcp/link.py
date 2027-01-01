@@ -83,6 +83,59 @@ class SerialLink:
             raw = echo + payload
             return strip_reply(command, raw)
 
+    def capture_bytes(self, command: str, ready, timeout: float = 45.0) -> bytes:
+        """Send a binary console command and read until ready() says the payload is complete.
+
+        Pixel data can contain CR, LF, or the prompt bytes, so this does not
+        stop at the first ``ch> ``. After the payload, the trailing prompt is
+        consumed so the next text command stays in sync.
+        """
+        command = command.strip()
+        wait = timeout
+        with self._lock:
+            self.write_raw((command + "\r").encode("ascii"))
+            echo = (command + "\r\n").encode("ascii")
+            self._read_until(echo, min(wait, 5.0))
+            buf = bytearray(self._pending)
+            self._pending = bytearray()
+            deadline = time.monotonic() + wait
+            while True:
+                used = ready(bytes(buf))
+                if used is not None:
+                    payload = bytes(buf[:used])
+                    self._pending = bytearray(buf[used:])
+                    self._consume_prompt(max(0.2, deadline - time.monotonic()))
+                    return payload
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._pending = buf
+                    raise DeviceTimeoutError("The analyzer did not return a complete screen capture.")
+                chunk = self.port.read(max(1, getattr(self.port, "in_waiting", 0) or 1))
+                if chunk:
+                    buf.extend(chunk)
+                else:
+                    time.sleep(min(0.01, remaining))
+
+    def _consume_prompt(self, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        buf = self._pending
+        self._pending = bytearray()
+        while True:
+            found = buf.find(PROMPT)
+            if found >= 0:
+                self._pending = bytearray(buf[found + len(PROMPT) :])
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                # A capture that already decoded is usable even if the prompt is late.
+                self._pending = buf
+                return
+            chunk = self.port.read(max(1, getattr(self.port, "in_waiting", 0) or 1))
+            if chunk:
+                buf.extend(chunk)
+            else:
+                time.sleep(min(0.01, remaining))
+
     def resync(self, settle: float = 0.05) -> None:
         with self._lock:
             self._pending.clear()

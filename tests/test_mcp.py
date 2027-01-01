@@ -17,6 +17,7 @@ def test_mcp_lists_read_tools():
                 "connect",
                 "identify",
                 "read_trace",
+                "capture_screenshot",
                 "read_device_info",
                 "read_sweep",
                 "connection_status",
@@ -66,6 +67,11 @@ def test_mcp_reads_fake_device(fake_tinysa):
             assert "tinySA" in identified.content[0].text
             trace = await client.call_tool("read_trace", {"which": 2})
             assert "Peak:" in trace.content[0].text
+            shot = await client.call_tool("capture_screenshot", {})
+            assert shot.is_error is False
+            kinds = [block.type for block in shot.content]
+            assert "image" in kinds
+            assert "320" in shot.content[0].text
             await client.call_tool("disconnect", {})
 
     try:
