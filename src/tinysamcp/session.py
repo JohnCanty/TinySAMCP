@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from tinysamcp.errors import IdentifyError, NotConnectedError, TinySAError, WriteDisabledError
 from tinysamcp.link import SerialLink, open_serial
+from tinysamcp.logging_facility import LoggingFacility
 from tinysamcp.permissions import (
     WRITE_TOOL_NAMES,
     default_write_permissions,
@@ -73,6 +74,7 @@ class AnalyzerSession:
         self._profile = DEFAULT_PROFILE
         self._rigexpert_sweep: dict[str, float | int] | None = None
         self._last_screenshot: bytes | None = None
+        self._logging = LoggingFacility()
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -121,6 +123,7 @@ class AnalyzerSession:
                 "selected_device": selected,
                 "device_profiles": profile_choices(),
                 "command_family": self._family(),
+                "logging": self._logging.snapshot(),
             }
 
     def list_ports(self) -> list[dict[str, Any]]:
@@ -171,7 +174,12 @@ class AnalyzerSession:
                     self._rigexpert_sweep = None
                     return self.identify()
                 serial_port = self._opener(chosen)
-                link = SerialLink(serial_port, profile=self._profile, family=self._family_for_profile())
+                link = SerialLink(
+                    serial_port,
+                    profile=self._profile,
+                    family=self._family_for_profile(),
+                    traffic=self._logging,
+                )
                 if self._profile in SPECTRUM_PROFILES:
                     link.disable_screen_push()
                 else:
@@ -469,6 +477,18 @@ class AnalyzerSession:
             text = self._require().command("help", timeout=5.0)
             return {"help_text": text, "port": self._port}
 
+    def logging_settings(self) -> dict[str, Any]:
+        return self._logging.snapshot()
+
+    def set_logging(self, body: dict[str, Any]) -> dict[str, Any]:
+        return self._logging.update(body)
+
+    def log_ai_request(self, tool: str, arguments: dict[str, Any], raw: Any = None) -> None:
+        self._logging.log_ai_request(tool, arguments, raw=raw)
+
+    def log_ai_raw(self, body: str) -> None:
+        self._logging.log_ai_raw(body)
+
     def listed_commands(self) -> dict[str, Any]:
         with self._lock:
             catalog = command_catalog(self._profile, self._family(), self._board())
@@ -742,7 +762,9 @@ class AnalyzerSession:
         if hid or self._opener is not open_analyzer_port:
             serial_port = self._opener(chosen)
             transport = "hid" if hid else "com"
-            link = RigExpertLink(serial_port, profile=self._profile, transport=transport)
+            link = RigExpertLink(
+                serial_port, profile=self._profile, transport=transport, traffic=self._logging
+            )
             try:
                 identity, version, info = self._read_rigexpert_identity(link)
             except Exception:
@@ -756,7 +778,9 @@ class AnalyzerSession:
             link = None
             try:
                 serial_port = open_com(chosen, baud)
-                link = RigExpertLink(serial_port, profile=self._profile, transport="com")
+                link = RigExpertLink(
+                    serial_port, profile=self._profile, transport="com", traffic=self._logging
+                )
                 identity, version, info = self._read_rigexpert_identity(link)
                 return identity, version, info, link, serial_port
             except Exception as exc:

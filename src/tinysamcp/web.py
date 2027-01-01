@@ -175,8 +175,52 @@ def create_app(session: AnalyzerSession | None = None):
     mcp.custom_route("/api/nanovna-write", methods=["POST"])(api(nanovna_write))
 
     mcp.custom_route("/api/tools", methods=["GET"])(api(lambda request: session.listed_commands()))
+    mcp.custom_route("/api/logging", methods=["GET"])(api(lambda request: session.logging_settings()))
+
+    def update_logging(body: dict[str, Any]) -> dict[str, Any]:
+        return session.set_logging(body)
+
+    def record_ai_request(body: dict[str, Any]) -> dict[str, Any]:
+        tool = str(body.get("tool") or "")
+        arguments = body.get("arguments") if isinstance(body.get("arguments"), dict) else {}
+        session.log_ai_request(tool, arguments, raw=body.get("raw"))
+        return {"ok": True}
+
+    mcp.custom_route("/api/logging", methods=["POST"])(api(update_logging))
+    mcp.custom_route("/api/logging/ai-request", methods=["POST"])(api(record_ai_request))
 
     app = mcp.streamable_http_app()
+    app.add_middleware(_AIRequestLogMiddleware, session=session)
     app.state.tinysamcp_mcp = mcp
     app.state.tinysamcp_session = session
     return app
+
+
+class _AIRequestLogMiddleware:
+    """Record the raw MCP HTTP body when full logging is on."""
+
+    def __init__(self, app, session: AnalyzerSession) -> None:
+        self.app = app
+        self.session = session
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or scope.get("method") != "POST":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path") or ""
+        if path != "/mcp" and not path.startswith("/mcp/"):
+            await self.app(scope, receive, send)
+            return
+        chunks: list[bytes] = []
+
+        async def receive_wrapper():
+            message = await receive()
+            if message["type"] == "http.request":
+                chunks.append(message.get("body") or b"")
+                if not message.get("more_body"):
+                    body = b"".join(chunks).decode("utf-8", errors="replace")
+                    if body:
+                        self.session.log_ai_raw(body)
+            return message
+
+        await self.app(scope, receive_wrapper, send)

@@ -135,6 +135,7 @@ function renderStatus(status) {
   readTraceBtn.disabled = !status.connected;
   if (captureScreenBtn) captureScreenBtn.disabled = !status.connected;
   renderWrites(status);
+  renderLogging(status.logging || {});
   if (status.connected && status.identity) {
     document.getElementById("deviceModel").textContent = status.identity.model;
     document.getElementById("deviceFw").textContent = "Firmware " + status.identity.firmware;
@@ -300,8 +301,70 @@ async function loadTools() {
 }
 loadTools.lastKey = "";
 
+function loggingFieldFocused() {
+  const ids = ["logEnabled", "logFull", "logFile", "logSyslog", "logFilePath", "logSyslogHost", "logSyslogPort", "logSyslogProtocol"];
+  return ids.some(id => document.activeElement === document.getElementById(id));
+}
+
+function renderLogging(logging) {
+  if (loggingFieldFocused()) return;
+  const enabled = Boolean(logging.enabled);
+  const full = Boolean(logging.full);
+  const destFile = Boolean(logging.dest_file);
+  const destSyslog = Boolean(logging.dest_syslog);
+  const enabledBox = document.getElementById("logEnabled");
+  if (!enabledBox) return;
+  enabledBox.checked = enabled;
+  document.getElementById("logFull").checked = full;
+  document.getElementById("logFile").checked = destFile;
+  document.getElementById("logSyslog").checked = destSyslog;
+  if (logging.file_path) document.getElementById("logFilePath").value = logging.file_path;
+  if (logging.syslog_host) document.getElementById("logSyslogHost").value = logging.syslog_host;
+  if (logging.syslog_port) document.getElementById("logSyslogPort").value = logging.syslog_port;
+  if (logging.syslog_protocol) document.getElementById("logSyslogProtocol").value = logging.syslog_protocol;
+  const summary = document.getElementById("logSummary");
+  if (!enabled) {
+    summary.textContent = "Logging is off. Turn it on here to write a file, send remote syslog, or both. Full logging records every AI request, every command sent to the device, and every reply.";
+    return;
+  }
+  const dest = [];
+  if (destFile) dest.push("file " + (logging.file_path || "tinysamcp.log"));
+  if (destSyslog) dest.push("syslog " + (logging.syslog_host || "127.0.0.1") + ":" + (logging.syslog_port || 514));
+  const mode = full ? "Full logging is on" : "Logging is on";
+  summary.textContent = dest.length
+    ? mode + ". Destinations: " + dest.join(", ") + "."
+    : mode + ". Choose write to a file, remote syslog, or both.";
+}
+
+async function applyLogging() {
+  showError("");
+  try {
+    await api("/api/logging", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enabled: document.getElementById("logEnabled").checked,
+        full: document.getElementById("logFull").checked,
+        dest_file: document.getElementById("logFile").checked,
+        dest_syslog: document.getElementById("logSyslog").checked,
+        file_path: document.getElementById("logFilePath").value,
+        syslog_host: document.getElementById("logSyslogHost").value,
+        syslog_port: Number(document.getElementById("logSyslogPort").value),
+        syslog_protocol: document.getElementById("logSyslogProtocol").value,
+      }),
+    });
+    await refresh();
+  } catch (err) {
+    showError(err.message);
+    await refresh().catch(() => {});
+  }
+}
+
 document.getElementById("enableAllWrites").onclick = () => setAllPermissions(true);
 document.getElementById("disableAllWrites").onclick = () => setAllPermissions(false);
+if (document.getElementById("applyLogging")) {
+  document.getElementById("applyLogging").onclick = () => applyLogging();
+}
 document.getElementById("themeLogo").onclick = () => applyTheme("logo");
 document.getElementById("themeGray").onclick = () => applyTheme("grayscale");
 applyTheme(currentTheme());

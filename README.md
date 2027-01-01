@@ -76,6 +76,8 @@ or:
 
 Then open [http://127.0.0.1:8765/](http://127.0.0.1:8765/). Choose the device, then connect. With no radio attached the page reports that no device is connected and names the selected device. As soon as a device is selected, the page lists that firmware's console commands and the write permissions that exist on it. tinySA / tinySA Ultra keeps the tinySA list. NanoVNA (Factory Firmware) lists the factory console until a radio answers. If that selection later identifies stock NanoVNA-D, the list follows the NanoVNA-D console, including `refresh off` and `sweep` with points. DipStick / DipStick Lite and NanoVNApe list the NanoVNA-D console. The write-permission list starts with every write tool off. A tinySA-only write such as RBW is not shown as a NanoVNA permission.
 
+Logging starts **off**. The same page turns logging on, chooses a file, remote syslog, or both, and can enable full logging. There is no MCP tool that turns logging on.
+
 tinySA (EasySA) lists the EasySA console commands TinySAMCP sends. The write-permission list starts with every write tool off: Set sweep, Set RBW, Set marker, Set trace settings, Pause sweep, and Resume sweep.
 
 The same process serves:
@@ -121,6 +123,20 @@ Grayscale theme with NanoVNA (Factory Firmware) selected.
 ![Grayscale NanoVNA Factory Firmware write permissions off](docs/images/config-page-grayscale-writes.png)
 
 Grayscale theme. NanoVNA (Factory Firmware) is selected. Write permissions are off, with Enable all and Disable all. The list includes Reset, Set frequency, and Set DAC.
+
+## Logging
+
+Logging is off when the service starts. Restarting the service turns it off again. Change it only on the status page:
+
+- **Enable logging** — master switch. Off by default. While it is off, TinySAMCP writes no log file and sends no syslog messages.
+- **Full logging mode** — records every AI tool request in full, every command sent to the device, and every reply received from the device. Use this while testing experimental device features: the log is enough to reconstruct what the AI asked, what the server sent, and what the device returned.
+- **Write to a file** — append JSON lines to the log file path. The default path is `tinysamcp.log` in the process working directory.
+- **Remote syslog** — send the same records to a syslog host. Defaults: host `127.0.0.1`, port `514`, UDP. TCP is also available.
+- **Apply logging** — stores the settings in the running service. The page, JSON API, and MCP share that state.
+
+When logging is on and full mode is off, each record names the AI tool or the device command without the full payloads. Full mode stores the complete tool name and arguments, the bytes sent, and the bytes received.
+
+There is no MCP tool that enables logging or changes these settings. `GET` and `POST /api/logging` exist so the page can read and apply them.
 
 ## Connect an MCP client
 
@@ -230,7 +246,7 @@ Commands left out because the text console cannot use them, or the default build
 
 On the status page, turn one permission on, use **Enable all**, or use **Disable all**. The page shows which write tools are currently allowed. `connection_status` reports the same permission state. A disabled write tool returns an error and sends nothing to the radio. Restarting the service turns every write permission off again.
 
-Permissions live in the running service, so the page, JSON API, and MCP share one state. There is no MCP tool that turns a permission on.
+Permissions live in the running service, so the page, JSON API, and MCP share one state. There is no MCP tool that turns a permission on. Logging is also controlled only from the page.
 
 On DipStick Lite, `pause` is a confirmed command, but a PC `pause` has also left some Lite builds with frozen on-screen readings until the sweep starts again. Prefer leaving the sweep running unless you need it paused.
 

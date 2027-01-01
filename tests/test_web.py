@@ -31,6 +31,9 @@ def test_page_reports_ready_without_radio():
         assert "Commands for the selected firmware" in page.text
         assert "Enable all" in page.text
         assert "Disable all" in page.text
+        assert "Logging is off" in page.text
+        assert "Full logging mode" in page.text
+        assert status["logging"]["enabled"] is False
         permissions = status["write_permissions"]
         assert permissions
         assert all(enabled is False for enabled in permissions.values())
