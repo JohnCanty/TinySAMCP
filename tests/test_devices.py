@@ -171,4 +171,6 @@ def test_profile_choice_is_stored(session: AnalyzerSession):
         "NanoVNA (Factory Firmware)",
         "NanoVNA (DipStick / DipStick Lite)",
         "NanoVNA (NanoVNApe)",
+        "RigExpert (Default Firmware)",
+        "RigExpert (MATCHDAY Firmware)",
     ]

@@ -62,7 +62,9 @@ function renderWrites(status) {
   const summary = document.getElementById("writeSummary");
   const allowed = tools.filter(tool => permissions[tool.name]).map(tool => tool.name);
   if (!tools.length) {
-    summary.textContent = "Write permission state is not available yet.";
+    summary.textContent = status.selected_profile === "rigexpert-matchday"
+      ? "This selection has no write tools. MATCHDAY identity reads do not change the analyzer."
+      : "Write permission state is not available yet.";
   } else if (!allowed.length) {
     summary.textContent = "All write tools are off. An AI cannot change a setting until you enable a permission.";
   } else {

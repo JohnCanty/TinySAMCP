@@ -43,6 +43,24 @@ def list_serial_ports() -> list[SerialPortInfo]:
                 or "nanovna" in description.lower(),
             )
         )
+    try:
+        from tinysamcp.rigexpert_link import list_hid_devices
+
+        for item in list_hid_devices():
+            found.append(
+                SerialPortInfo(
+                    device=item["device"],
+                    description=item["description"],
+                    hwid=item["hwid"],
+                    vid=item["vid"],
+                    pid=item["pid"],
+                    serial_number=item["serial_number"],
+                    likely_tinysa=False,
+                    likely_analyzer=True,
+                )
+            )
+    except Exception:
+        pass
     found.sort(key=lambda item: (not item.likely_analyzer, item.device))
     return found
 

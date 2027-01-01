@@ -18,7 +18,10 @@ from tinysamcp.profiles import (
     NANOVNA_PROFILES,
     PROFILE_EASYSA,
     PROFILE_FACTORY,
+    PROFILE_MATCHDAY,
+    PROFILE_RIGEXPERT,
     PROFILE_TINYSA,
+    RIGEXPERT_PROFILES,
     SPECTRUM_PROFILES,
     classify_banner,
     command_catalog,
@@ -46,11 +49,21 @@ from tinysamcp.protocol import (
 PortOpener = Callable[[str], Any]
 
 
+def open_analyzer_port(path: str) -> Any:
+    from tinysamcp.rigexpert_link import FAKE_PORTS, is_hid_path, open_hid
+
+    if path in FAKE_PORTS:
+        return FAKE_PORTS[path]
+    if is_hid_path(path):
+        return open_hid(path)
+    return open_serial(path)
+
+
 class AnalyzerSession:
     """Owns at most one USB serial connection to the selected analyzer."""
 
     def __init__(self, opener: PortOpener | None = None) -> None:
-        self._opener = opener or open_serial
+        self._opener = opener or open_analyzer_port
         self._lock = threading.RLock()
         self._link: SerialLink | None = None
         self._port: str | None = None
@@ -58,6 +71,7 @@ class AnalyzerSession:
         self._last_error: str | None = None
         self._write_permissions = default_write_permissions()
         self._profile = DEFAULT_PROFILE
+        self._rigexpert_sweep: dict[str, float | int] | None = None
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -144,6 +158,15 @@ class AnalyzerSession:
             link = None
             serial_port = None
             try:
+                if self._profile in RIGEXPERT_PROFILES:
+                    identity, version, info, link, serial_port = self._connect_rigexpert(chosen)
+                    self._accept_or_refuse(identity, version, info)
+                    self._link = link
+                    self._port = chosen
+                    self._identity = identity
+                    self._last_error = None
+                    self._rigexpert_sweep = None
+                    return self.identify()
                 serial_port = self._opener(chosen)
                 link = SerialLink(serial_port, profile=self._profile, family=self._family_for_profile())
                 if self._profile in SPECTRUM_PROFILES:
@@ -188,6 +211,11 @@ class AnalyzerSession:
     def identify(self) -> dict[str, Any]:
         with self._lock:
             link = self._require()
+            if self._profile in RIGEXPERT_PROFILES:
+                identity, version, info = self._read_rigexpert_identity(link)
+                self._accept_or_refuse(identity, version, info)
+                self._identity = identity
+                return identity_payload(identity, self._port, version, info)
             identity, version, info = self._read_identity(link)
             self._accept_or_refuse(identity, version, info)
             self._identity = identity
@@ -198,6 +226,21 @@ class AnalyzerSession:
     def device_info(self) -> dict[str, Any]:
         with self._lock:
             link = self._require()
+            if self._profile in RIGEXPERT_PROFILES:
+                identity, version, info = self._read_rigexpert_identity(link)
+                self._accept_or_refuse(identity, version, info)
+                self._identity = identity
+                return {
+                    "port": self._port,
+                    "profile": identity["profile"],
+                    "model": identity["model"],
+                    "firmware": identity["firmware"],
+                    "version_text": version,
+                    "info_text": info,
+                    "battery_volts": None,
+                    "vbat_text": unsupported(self._profile, "read_battery"),
+                    "status_text": unsupported(self._profile, "read_status"),
+                }
             identity, version, info = self._read_identity(link)
             self._accept_or_refuse(identity, version, info)
             self._identity = identity
@@ -230,11 +273,15 @@ class AnalyzerSession:
 
     def read_sweep(self) -> dict[str, Any]:
         with self._lock:
+            if self._profile in RIGEXPERT_PROFILES:
+                raise TinySAError(unsupported(self._profile, "read_sweep"))
             text = self._require().command("sweep")
             return {"sweep_text": text, "port": self._port}
 
     def read_trace_settings(self) -> dict[str, Any]:
         with self._lock:
+            if self._profile in RIGEXPERT_PROFILES:
+                raise TinySAError(unsupported(self._profile, "read_trace_settings"))
             text = self._require().command("trace")
             unit = parse_trace_unit(text) if self._profile in SPECTRUM_PROFILES else None
             return {
@@ -250,6 +297,15 @@ class AnalyzerSession:
             return {"rbw_text": text, "rbw_hz": parse_rbw_hz(text), "port": self._port}
 
     def read_frequencies(self) -> dict[str, Any]:
+        if self._profile == PROFILE_MATCHDAY:
+            raise TinySAError(unsupported(self._profile, "read_frequencies"))
+        if self._profile == PROFILE_RIGEXPERT:
+            trace = self.read_trace(2)
+            return {
+                "frequencies_hz": trace["frequencies_hz"],
+                "count": trace["count"],
+                "port": self._port,
+            }
         with self._lock:
             text = self._require().command("frequencies", timeout=5.0)
             values = parse_numbers(text)
@@ -258,6 +314,8 @@ class AnalyzerSession:
     def read_trace(self, which: int = 2) -> dict[str, Any]:
         if self._profile in NANOVNA_PROFILES:
             return self._read_nanovna_trace(which)
+        if self._profile in RIGEXPERT_PROFILES:
+            return self._read_rigexpert_trace(which)
         if which not in (0, 1, 2):
             raise TinySAError("Trace index must be 0 (temp), 1 (stored), or 2 (measurement).")
         with self._lock:
@@ -298,11 +356,15 @@ class AnalyzerSession:
 
     def read_markers(self) -> dict[str, Any]:
         with self._lock:
+            if self._profile in RIGEXPERT_PROFILES:
+                raise TinySAError(unsupported(self._profile, "read_markers"))
             text = self._require().command("marker")
             return {"marker_text": text, "port": self._port}
 
     def read_battery(self) -> dict[str, Any]:
         with self._lock:
+            if self._profile in RIGEXPERT_PROFILES:
+                raise TinySAError(unsupported(self._profile, "read_battery"))
             text = self._require().command("vbat")
             return {
                 "vbat_text": text,
@@ -312,6 +374,8 @@ class AnalyzerSession:
 
     def list_device_commands(self) -> dict[str, Any]:
         with self._lock:
+            if self._profile in RIGEXPERT_PROFILES:
+                raise TinySAError(unsupported(self._profile, "list_device_commands"))
             text = self._require().command("help", timeout=5.0)
             return {"help_text": text, "port": self._port}
 
@@ -353,6 +417,8 @@ class AnalyzerSession:
         stop: int | float | str,
         points: int | None = None,
     ) -> dict[str, Any]:
+        if self._profile in RIGEXPERT_PROFILES:
+            return self._set_rigexpert_sweep(start, stop, points)
         start_token = _frequency_arg(start, "start")
         stop_token = _frequency_arg(stop, "stop")
         command = f"sweep {start_token} {stop_token}"
@@ -418,6 +484,8 @@ class AnalyzerSession:
             limit = marker_limit(self._board())
             if marker_id not in range(1, limit + 1):
                 raise TinySAError(f"Marker id must be from 1 to {limit}.")
+        elif self._profile in RIGEXPERT_PROFILES:
+            raise TinySAError(unsupported(self._profile, "set_marker"))
         elif marker_id not in {1, 2, 3, 4}:
             raise TinySAError("Marker id must be 1, 2, 3, or 4.")
         action_text = str(action).strip()
@@ -477,6 +545,16 @@ class AnalyzerSession:
 
     def pause_sweep(self) -> dict[str, Any]:
         with self._lock:
+            if self._profile == PROFILE_MATCHDAY:
+                raise TinySAError(unsupported(self._profile, "pause_sweep"))
+            if self._profile == PROFILE_RIGEXPERT:
+                reply = self._write("pause_sweep", "off")
+                return {
+                    "status_text": unsupported(self._profile, "read_status"),
+                    "port": self._port,
+                    "command": "off",
+                    "reply": reply,
+                }
             reply = self._write("pause_sweep", "pause")
             if self._profile in SPECTRUM_PROFILES:
                 status = self.read_status()
@@ -516,6 +594,8 @@ class AnalyzerSession:
 
     def resume_sweep(self) -> dict[str, Any]:
         with self._lock:
+            if self._profile in RIGEXPERT_PROFILES:
+                raise TinySAError(unsupported(self._profile, "resume_sweep"))
             reply = self._write("resume_sweep", "resume")
             if self._profile in SPECTRUM_PROFILES:
                 status = self.read_status()
@@ -558,6 +638,145 @@ class AnalyzerSession:
                 "sparameters": [{"real": real, "imag": imag} for real, imag in pairs],
                 "peak": peak,
                 "raw_data": data_text,
+            }
+
+    def _connect_rigexpert(self, chosen: str) -> tuple[dict[str, str], str, str, Any, Any]:
+        from tinysamcp.rigexpert_link import FAKE_PORTS, RigExpertLink, com_bauds_for, is_hid_path, open_com
+
+        hid = is_hid_path(chosen) or chosen in FAKE_PORTS
+        if hid or self._opener is not open_analyzer_port:
+            serial_port = self._opener(chosen)
+            transport = "hid" if hid else "com"
+            link = RigExpertLink(serial_port, profile=self._profile, transport=transport)
+            try:
+                identity, version, info = self._read_rigexpert_identity(link)
+            except Exception:
+                link.close()
+                raise
+            return identity, version, info, link, serial_port
+
+        last_error: Exception | None = None
+        for baud in com_bauds_for():
+            serial_port = None
+            link = None
+            try:
+                serial_port = open_com(chosen, baud)
+                link = RigExpertLink(serial_port, profile=self._profile, transport="com")
+                identity, version, info = self._read_rigexpert_identity(link)
+                return identity, version, info, link, serial_port
+            except Exception as exc:
+                last_error = exc
+                self._close_quietly(link, serial_port)
+        raise TinySAError(f"Could not identify a RigExpert on {chosen}: {last_error}")
+
+    def _read_rigexpert_identity(self, link: Any) -> tuple[dict[str, str], str, str]:
+        from tinysamcp.rigexpert import classify_rigexpert
+
+        version = link.command("VER", timeout=2.0, ending=b"\r\n", collect="ver")
+        info = ""
+        if getattr(link, "transport", "com") == "hid":
+            info = link.command("FULLINFO", timeout=3.0, ending=b"\r\n", collect="fullinfo")
+        identity = classify_rigexpert(version, info, self._profile)
+        if identity is None:
+            raise IdentifyError(mismatch_message(self._profile, None, version, info))
+        return identity, version, info
+
+    def _read_rigexpert_trace(self, which: int) -> dict[str, Any]:
+        from tinysamcp.rigexpert import DEFAULT_POINTS, MAX_DOTS, parse_rx_rows, swr_from_rx
+
+        if self._profile == PROFILE_MATCHDAY:
+            raise TinySAError(unsupported(self._profile, "read_trace"))
+        if which not in (0, 1, 2):
+            raise TinySAError("RigExpert trace index must be 0 or 2 for R/X, or 1 for S21.")
+        points = DEFAULT_POINTS
+        if self._rigexpert_sweep and self._rigexpert_sweep.get("points"):
+            points = int(self._rigexpert_sweep["points"])
+        points = max(1, min(points, MAX_DOTS))
+        command = f"FDB{points}" if which == 1 else f"FRX{points}"
+        timeout = max(8.0, points * 0.2)
+        with self._lock:
+            text = self._require().command(command, timeout=timeout, collect="measure", points=points)
+        rows = parse_rx_rows(text)
+        if not rows:
+            raise TinySAError("The RigExpert did not return measurement rows.")
+        freqs = [row[0] * 1_000_000.0 for row in rows]
+        if which == 1:
+            levels = [row[1] for row in rows]
+            unit = "dB"
+            parameter = "S21"
+        else:
+            levels = [swr_from_rx(row[1], row[2]) for row in rows]
+            unit = "SWR"
+            parameter = "R/X"
+        peak = _peak(freqs, levels)
+        return {
+            "port": self._port,
+            "trace": which,
+            "parameter": parameter,
+            "unit": unit,
+            "count": len(rows),
+            "frequencies_hz": freqs,
+            "levels": levels,
+            "rx": [{"frequency_mhz": row[0], "r": row[1], "x": row[2]} for row in rows],
+            "peak": peak,
+            "raw_data": text,
+        }
+
+    def _set_rigexpert_sweep(
+        self,
+        start: int | float | str,
+        stop: int | float | str,
+        points: int | None,
+    ) -> dict[str, Any]:
+        from tinysamcp.rigexpert import MAX_DOTS, hz_token, model_range_khz
+
+        if self._profile != PROFILE_RIGEXPERT:
+            raise TinySAError(unsupported(self._profile, "set_sweep"))
+        start_hz = _hz_value(start, "start")
+        stop_hz = _hz_value(stop, "stop")
+        if stop_hz < start_hz:
+            start_hz, stop_hz = stop_hz, start_hz
+        if points is not None:
+            if not isinstance(points, int) or isinstance(points, bool) or points < 1 or points > MAX_DOTS:
+                raise TinySAError(f"Sweep point count must be an integer from 1 to {MAX_DOTS}.")
+        with self._lock:
+            model = (self._identity or {}).get("model") or ""
+            low_khz, high_khz = model_range_khz(model)
+            if not self._write_permissions.get("set_sweep"):
+                label = permission_label("set_sweep")
+                raise WriteDisabledError(
+                    f"Write tool set_sweep ({label}) is off. "
+                    "Turn that permission on from the TinySAMCP page before an AI can change this setting. "
+                    "Nothing was sent to the radio."
+                )
+            if start_hz < low_khz * 1000 or stop_hz > high_khz * 1000:
+                raise TinySAError(
+                    f"Sweep must stay between {low_khz} kHz and {high_khz} kHz for this analyzer. "
+                    "Nothing was sent to the radio."
+                )
+            center = (start_hz + stop_hz) / 2.0
+            span = stop_hz - start_hz
+            fq = f"FQ{hz_token(center)}"
+            sw = f"SW{hz_token(span)}"
+            fq_reply = self._write("set_sweep", fq)
+            sw_reply = self._write("set_sweep", sw)
+            stored_points = points if points is not None else (
+                int(self._rigexpert_sweep["points"]) if self._rigexpert_sweep else 100
+            )
+            self._rigexpert_sweep = {
+                "start_hz": start_hz,
+                "stop_hz": stop_hz,
+                "center_hz": center,
+                "span_hz": span,
+                "points": stored_points,
+            }
+            return {
+                "port": self._port,
+                "command": f"{fq}; {sw}",
+                "reply": f"{fq_reply}\n{sw_reply}".strip(),
+                "start_hz": start_hz,
+                "stop_hz": stop_hz,
+                "points": stored_points,
             }
 
     def _read_identity(self, link: SerialLink) -> tuple[dict[str, str], str, str]:
@@ -662,6 +881,10 @@ class AnalyzerSession:
             return "easysa"
         if self._profile == PROFILE_FACTORY:
             return "factory"
+        if self._profile == PROFILE_RIGEXPERT:
+            return "rigexpert"
+        if self._profile == PROFILE_MATCHDAY:
+            return "matchday"
         return "dislord"
 
     def _require(self) -> SerialLink:
@@ -688,6 +911,24 @@ class AnalyzerSession:
                 serial_port.close()
             except Exception:
                 pass
+
+
+def _hz_value(value: int | float | str, label: str) -> float:
+    if isinstance(value, str):
+        parsed = parse_frequency_hz(value)
+        if parsed is None:
+            try:
+                parsed = float(value)
+            except ValueError as exc:
+                raise TinySAError(f"Invalid sweep {label} frequency: {value}") from exc
+        value = parsed
+    try:
+        hz = float(value)
+    except (TypeError, ValueError) as exc:
+        raise TinySAError(f"Invalid sweep {label} frequency: {value}") from exc
+    if hz < 0:
+        raise TinySAError(f"Sweep {label} frequency must be zero or positive.")
+    return hz
 
 
 def _frequency_arg(value: int | float | str, label: str) -> str:
