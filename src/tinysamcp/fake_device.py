@@ -614,8 +614,9 @@ class FakeRigExpert:
     AntScope2 sends FQ and SW in hertz and reads reply frequencies in MHz.
     """
 
-    def __init__(self, model: str = "AA-54") -> None:
+    def __init__(self, model: str = "AA-54", version: str = "123") -> None:
         self.model = model
+        self.version = version
         self.master_fd, self.slave_fd = pty.openpty()
         tty.setraw(self.slave_fd)
         self.path = os.ttyname(self.slave_fd)
@@ -626,6 +627,7 @@ class FakeRigExpert:
         self.points = 5
         self.stopped = False
         self.commands: list[str] = []
+        self.packed_lines: list[str] = []
 
     def start(self) -> "FakeRigExpert":
         self._thread.start()
@@ -681,7 +683,16 @@ class FakeRigExpert:
     def _reply(self, line: str) -> None:
         upper = line.upper()
         if upper == "VER":
-            self._write(f"{self.model} 123 REV 1\r\n")
+            self._write(f"{self.model} {self.version} REV 1\r\n")
+            return
+        if upper.startswith("Z") and self._packed():
+            try:
+                point = int(line[1:])
+            except ValueError:
+                self._write("ERROR\r\n")
+                return
+            if 0 <= point < len(self.packed_lines):
+                self._write(self.packed_lines[point] + "\r\n")
             return
         if upper.startswith("FQ"):
             try:
@@ -708,6 +719,15 @@ class FakeRigExpert:
             self.points = max(1, points)
             self.stopped = False
             self._write("OK\r\n")
+            if self._packed() and upper.startswith("FRX"):
+                from tinysamcp.aa55 import encode_line
+
+                self.packed_lines = []
+                for index in range(self.points):
+                    packed = encode_line(50.0, 0.0, index)
+                    self.packed_lines.append(packed)
+                    self._write(packed + "\r\n")
+                return
             start = self.center_hz - self.span_hz / 2.0
             step = 0.0 if self.points == 1 else self.span_hz / (self.points - 1)
             for index in range(self.points):
@@ -722,6 +742,12 @@ class FakeRigExpert:
             self._write("OK\r\n")
             return
         self._write("ERROR\r\n")
+
+    def _packed(self) -> bool:
+        from tinysamcp.aa55 import uses_packed_serial
+
+        banner = f"{self.model} {self.version} REV 1"
+        return uses_packed_serial(banner, self.model, "com")
 
     def _write(self, text: str) -> None:
         os.write(self.master_fd, text.encode("ascii"))

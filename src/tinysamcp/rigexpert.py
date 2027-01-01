@@ -91,7 +91,7 @@ LEFT_OUT_DEFAULT = (
     ("ping", "Serial keepalive used by AntScope2, not a measurement read."),
     ("license blobs", "AntScope2 licenseagent sends encoded license data. MATCHDAY does not send license commands."),
     ("BLE binary protocol", "Bluetooth frames are not the USB text protocol."),
-    ("AA-55 new packet protocol", "AntScope2 uses a packed serial protocol after AA-55 firmware 125. The text FRX path is the one TinySAMCP sends."),
+    ("FDB on experimental AA-55 packed serial", "AntScope2 serial does not parse packed S21. The packed path reads FRX only."),
     ("NanoVNA console", "AntScope2 can talk to a NanoVNA. That is not RigExpert firmware."),
 )
 
@@ -139,7 +139,7 @@ def model_from_banner(version_text: str, info_text: str = "") -> str | None:
     return None
 
 
-def classify_rigexpert(version_text: str, info_text: str, selected: str) -> dict[str, str] | None:
+def classify_rigexpert(version_text: str, info_text: str, selected: str) -> dict[str, Any] | None:
     model = model_from_banner(version_text, info_text)
     if model is None:
         return None
@@ -278,5 +278,8 @@ def catalog_note(profile_id: str) -> str:
         )
     return (
         "RigExpert Default Firmware uses the AntScope2 COM and HID text commands: "
-        "VER, FULLINFO on HID, FQ, SW, FRX, FDB, and off."
+        "VER, FULLINFO on HID, FQ, SW, FRX, FDB, and off. "
+        "Experimental: serial AA-55 firmware above 125 uses the AntScope2 packed "
+        "14-character R/X lines. That packed path is labeled experimental and still needs a real AA-55. "
+        "MATCHDAY does not use it."
     )

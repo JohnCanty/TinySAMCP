@@ -31,6 +31,9 @@ A tool with no confirmed command on the selected device says so and sends nothin
 Write tools start disabled. They change the radio only after the user turns that
 permission on from the TinySAMCP page, and only when that firmware command is
 confirmed. connection_status reports which write permissions are on.
+Experimental AA-55 packed serial is used only on RigExpert Default Firmware,
+and only after VER shows AA-55 firmware above 125. That read returns R and X.
+It still needs a real AA-55. MATCHDAY does not use the packed protocol.
 """.strip()
 
 
@@ -120,7 +123,7 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
             Field(description="0 = temp trace, 1 = stored trace, 2 = live measurement.", ge=0, le=2),
         ] = 2,
     ) -> str:
-        """Read frequencies and levels, or NanoVNA S11/S21 magnitude. Does not change measurement settings."""
+        """Read frequencies and levels, or NanoVNA S11/S21 magnitude. Does not change measurement settings. Experimental AA-55 packed serial returns R and X from 14-character lines."""
         return format_trace(run("read_trace", which))
 
     @mcp.tool(annotations=READ)

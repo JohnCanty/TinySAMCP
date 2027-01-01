@@ -96,6 +96,8 @@ class AnalyzerSession:
                         f"Connected to {self._identity['model']} on {self._port}. "
                         "Ready for read-only measurements."
                     )
+                if self._identity.get("packed_serial"):
+                    message += " Experimental AA-55 packed serial protocol."
             elif connected:
                 message = f"Connected on {self._port}."
             else:
@@ -381,7 +383,12 @@ class AnalyzerSession:
 
     def listed_commands(self) -> dict[str, Any]:
         with self._lock:
-            return command_catalog(self._profile, self._family(), self._board())
+            catalog = command_catalog(self._profile, self._family(), self._board())
+            if self._identity and self._identity.get("packed_serial"):
+                from tinysamcp.aa55 import PACKED_NOTE
+
+                catalog["note"] = PACKED_NOTE
+            return catalog
 
     def write_permissions(self) -> dict[str, Any]:
         with self._lock:
@@ -679,6 +686,13 @@ class AnalyzerSession:
         identity = classify_rigexpert(version, info, self._profile)
         if identity is None:
             raise IdentifyError(mismatch_message(self._profile, None, version, info))
+        from tinysamcp.aa55 import PACKED_NOTE, uses_packed_serial
+
+        packed = self._profile == PROFILE_RIGEXPERT and uses_packed_serial(
+            version, identity["model"], getattr(link, "transport", "com")
+        )
+        identity["packed_serial"] = packed
+        identity["experimental"] = PACKED_NOTE if packed else ""
         return identity, version, info
 
     def _read_rigexpert_trace(self, which: int) -> dict[str, Any]:
@@ -692,14 +706,24 @@ class AnalyzerSession:
         if self._rigexpert_sweep and self._rigexpert_sweep.get("points"):
             points = int(self._rigexpert_sweep["points"])
         points = max(1, min(points, MAX_DOTS))
+        packed = bool((self._identity or {}).get("packed_serial"))
+        if packed and which == 1:
+            raise TinySAError(
+                "Experimental AA-55 packed serial reads R/X with FRX. "
+                "AntScope2 serial does not parse packed FDB or S21, so which=1 sends nothing."
+            )
         command = f"FDB{points}" if which == 1 else f"FRX{points}"
         timeout = max(8.0, points * 0.2)
+        collect = "packed" if packed else "measure"
         with self._lock:
-            text = self._require().command(command, timeout=timeout, collect="measure", points=points)
-        rows = parse_rx_rows(text)
+            text = self._require().command(command, timeout=timeout, collect=collect, points=points)
+        if packed:
+            rows = self._packed_rows(text, points)
+        else:
+            rows = parse_rx_rows(text)
         if not rows:
             raise TinySAError("The RigExpert did not return measurement rows.")
-        freqs = [row[0] * 1_000_000.0 for row in rows]
+        freqs = [None if row[0] is None else row[0] * 1_000_000.0 for row in rows]
         if which == 1:
             levels = [row[1] for row in rows]
             unit = "dB"
@@ -708,7 +732,7 @@ class AnalyzerSession:
             levels = [swr_from_rx(row[1], row[2]) for row in rows]
             unit = "SWR"
             parameter = "R/X"
-        peak = _peak(freqs, levels)
+        peak = _peak(freqs, levels) if all(freq is not None for freq in freqs) else None
         return {
             "port": self._port,
             "trace": which,
@@ -718,9 +742,36 @@ class AnalyzerSession:
             "frequencies_hz": freqs,
             "levels": levels,
             "rx": [{"frequency_mhz": row[0], "r": row[1], "x": row[2]} for row in rows],
+            "frequency_note": (
+                ""
+                if all(row[0] is not None for row in rows)
+                else "Packed AA-55 lines have no frequency. Set the sweep so TinySAMCP can compute it."
+            ),
             "peak": peak,
             "raw_data": text,
+            "experimental": (self._identity or {}).get("experimental") or "",
         }
+
+    def _packed_rows(self, text: str, points: int) -> list[tuple[float | None, float, float]]:
+        from tinysamcp.aa55 import host_frequency_hz
+
+        sweep = self._rigexpert_sweep
+        rows: list[tuple[float | None, float, float]] = []
+        for line in text.splitlines():
+            parts = line.split(",")
+            if len(parts) != 3:
+                continue
+            index = int(parts[0])
+            freq_mhz = None
+            if sweep:
+                freq_mhz = host_frequency_hz(
+                    float(sweep["start_hz"]),
+                    float(sweep["span_hz"]),
+                    points,
+                    index,
+                ) / 1_000_000.0
+            rows.append((freq_mhz, float(parts[1]), float(parts[2])))
+        return rows
 
     def _set_rigexpert_sweep(
         self,
