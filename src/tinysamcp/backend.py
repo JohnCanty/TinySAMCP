@@ -175,6 +175,12 @@ class RemoteBackend:
     def run_nanovna_write(self, name: str, arguments: str = "") -> dict[str, Any]:
         return self._post("/api/nanovna-write", {"name": name, "arguments": arguments})
 
+    def log_ai_request(self, tool: str, arguments: dict[str, Any], raw: Any = None) -> None:
+        try:
+            self._post("/api/logging/ai-request", {"tool": tool, "arguments": arguments, "raw": raw})
+        except Exception:
+            return
+
     def _get(self, path: str) -> dict[str, Any]:
         return self._request("GET", path)
 

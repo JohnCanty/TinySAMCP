@@ -8,6 +8,7 @@ import time
 from typing import Any, Protocol
 
 from tinysamcp.errors import DeviceTimeoutError, TinySAError
+from tinysamcp.logging_facility import LoggingFacility
 from tinysamcp.rigexpert import (
     COM_BAUDS,
     HID_PID,
@@ -40,6 +41,7 @@ class RigExpertLink:
         timeout: float = 2.0,
         profile: str = PROFILE_RIGEXPERT,
         transport: str = "com",
+        traffic: LoggingFacility | None = None,
     ) -> None:
         self.port = port
         self.timeout = timeout
@@ -47,8 +49,10 @@ class RigExpertLink:
         self.family = "matchday" if profile == PROFILE_MATCHDAY else "rigexpert"
         self.board = transport
         self.transport = transport
+        self.traffic = traffic
         self._lock = threading.Lock()
         self._pending = bytearray()
+        self._rx = bytearray()
 
     def close(self) -> None:
         with self._lock:
@@ -70,29 +74,49 @@ class RigExpertLink:
         elif write_permitted and write_allowed(command, self.profile):
             pass
         else:
+            if self.traffic is not None:
+                self.traffic.log_device_refused(
+                    command, f"Refusing to send a command that can change settings: {command}"
+                )
             raise TinySAError(f"Refusing to send a command that can change settings: {command}")
         wait = timeout if timeout is not None else self.timeout
         payload = command.encode("ascii") + ending
         with self._lock:
+            self._rx = bytearray()
+            self._log_sent(command, payload)
             self._write_payload(payload)
-            if collect == "measure":
-                return self._read_measurement(points or 1, wait)
-            if collect == "packed":
-                return self._read_packed(points or 1, wait)
-            if collect == "fullinfo":
-                return self._read_fullinfo(wait)
-            if collect == "ver":
-                return self._read_ver(wait)
-            return self._read_ok(wait)
+            try:
+                if collect == "measure":
+                    reply = self._read_measurement(points or 1, wait)
+                elif collect == "packed":
+                    reply = self._read_packed(points or 1, wait)
+                elif collect == "fullinfo":
+                    reply = self._read_fullinfo(wait)
+                elif collect == "ver":
+                    reply = self._read_ver(wait)
+                else:
+                    reply = self._read_ok(wait)
+            except TinySAError:
+                self._log_reply(command, bytes(self._rx or self._pending))
+                raise
+            self._log_reply(command, bytes(self._rx) if self._rx else reply)
+            return reply
 
     def screenshot_bytes(self, decoder: Any, timeout: float = 45.0) -> None:
         """Send screenshot and feed binary bytes until the decoder has a full image."""
         if not read_allowed("screenshot", self.profile, self.transport):
+            if self.traffic is not None:
+                self.traffic.log_device_refused(
+                    "screenshot", "Refusing to send a command that can change settings: screenshot"
+                )
             raise TinySAError("Refusing to send a command that can change settings: screenshot")
         payload = b"screenshot\r"
         with self._lock:
+            self._log_sent("screenshot", payload)
             self._write_payload(payload)
+            received = bytearray()
             if self._pending:
+                received.extend(self._pending)
                 decoder.feed(bytes(self._pending))
                 self._pending = bytearray()
             deadline = time.monotonic() + timeout
@@ -100,9 +124,11 @@ class RigExpertLink:
             while not decoder.complete():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
+                    self._log_reply("screenshot", bytes(received))
                     raise DeviceTimeoutError("The RigExpert did not return a complete screenshot.")
                 chunk = self._read_binary_chunk()
                 if chunk:
+                    received.extend(chunk)
                     decoder.feed(chunk)
                     quiet_until = None
                     continue
@@ -112,13 +138,23 @@ class RigExpertLink:
                     break
                 time.sleep(min(0.01, remaining))
             if not decoder.complete():
+                self._log_reply("screenshot", bytes(received))
                 raise TinySAError("The RigExpert screenshot ended before every pixel arrived.")
+            self._log_reply("screenshot", bytes(received))
 
     def _read_binary_chunk(self) -> bytes:
         if self.transport == "hid":
             return self._read_hid_payload()
         waiting = getattr(self.port, "in_waiting", 0) or 0
         return self.port.read(max(1, waiting or 1))
+
+    def _log_sent(self, command: str, payload: bytes) -> None:
+        if self.traffic is not None:
+            self.traffic.log_device_sent(command, payload)
+
+    def _log_reply(self, command: str, payload: bytes | str) -> None:
+        if self.traffic is not None:
+            self.traffic.log_device_reply(command, payload)
 
     def _write_payload(self, payload: bytes) -> None:
         if self.transport == "hid":
@@ -238,7 +274,9 @@ class RigExpertLink:
                 continue
             decoded = decode_line(stripped)
             if decoded is None or not decoded["valid"]:
-                self._write_payload(f"z{current}\r\n".encode("ascii"))
+                retry = f"z{current}\r\n".encode("ascii")
+                self._log_sent(f"z{current}", retry)
+                self._write_payload(retry)
                 wait_for_lost = True
                 skip_attempts = MAX_ATTEMPTS
                 disconnect_attempts = MAX_ATTEMPTS
@@ -253,7 +291,9 @@ class RigExpertLink:
                 skip_attempts -= 1
                 if skip_attempts == 0:
                     skip_attempts = MAX_ATTEMPTS
-                    self._write_payload(f"z{current}\r\n".encode("ascii"))
+                    retry = f"z{current}\r\n".encode("ascii")
+                    self._log_sent(f"z{current}", retry)
+                    self._write_payload(retry)
                 continue
             wait_for_lost = False
             rows.append(
@@ -275,13 +315,15 @@ class RigExpertLink:
                     buf.extend(chunk)
             newline = _line_end(buf)
             if newline is not None:
-                taken = bytes(buf[:newline[0]])
+                taken = bytes(buf[: newline[0]])
+                self._rx.extend(buf[: newline[1]])
                 self._pending = bytearray(buf[newline[1] :])
                 return taken.decode("utf-8", errors="replace")
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 if buf:
                     text = bytes(buf).decode("utf-8", errors="replace")
+                    self._rx.extend(buf)
                     self._pending = bytearray()
                     return text
                 self._pending = buf

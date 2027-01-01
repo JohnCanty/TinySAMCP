@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
 from typing import Annotated, Any
 
 from mcp.server import MCPServer
@@ -53,6 +55,8 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
         if state["backend"] is None:
             state["backend"] = choose_backend()
         return state["backend"]  # type: ignore[return-value]
+
+    _install_ai_request_logging(mcp, current)
 
     def run(fn_name: str, *args: Any, **kwargs: Any) -> Any:
         try:
@@ -240,6 +244,44 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
         _register_nanovna_write(mcp, run, spec["name"], spec["description"])
 
     return mcp
+
+
+def _install_ai_request_logging(mcp: MCPServer, current: Any) -> None:
+    original = mcp.tool
+
+    def tool(*args: Any, **kwargs: Any):
+        register = original(*args, **kwargs)
+        explicit = kwargs.get("name")
+        if explicit is None and args and isinstance(args[0], str):
+            explicit = args[0]
+
+        def decorator(fn):
+            tool_name = explicit or fn.__name__
+
+            @functools.wraps(fn)
+            def wrapped(*fn_args: Any, **fn_kwargs: Any):
+                _log_ai_request(current, tool_name, fn, fn_args, fn_kwargs)
+                return fn(*fn_args, **fn_kwargs)
+
+            wrapped.__signature__ = inspect.signature(fn)  # type: ignore[attr-defined]
+            return register(wrapped)
+
+        return decorator
+
+    mcp.tool = tool  # type: ignore[method-assign]
+
+
+def _log_ai_request(current: Any, tool: str, fn: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+    try:
+        bound = inspect.signature(fn).bind_partial(*args, **kwargs)
+        bound.apply_defaults()
+        arguments = {key: value for key, value in bound.arguments.items()}
+    except TypeError:
+        arguments = {"args": list(args), "kwargs": kwargs}
+    backend = current()
+    logger = getattr(backend, "log_ai_request", None)
+    if callable(logger):
+        logger(tool, arguments)
 
 
 def _register_nanovna_write(mcp: MCPServer, run: Any, name: str, description: str) -> None:

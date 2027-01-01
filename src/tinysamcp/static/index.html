@@ -84,6 +84,35 @@
       <ul id="writeList" class="writes"></ul>
     </section>
 
+    <section class="card" id="loggingCard">
+      <p class="label">Logging</p>
+      <p id="logSummary" class="muted">Logging is off. Turn it on here to write a file, send remote syslog, or both. Full logging records every AI request, every command sent to the device, and every reply.</p>
+      <div class="logging-grid">
+        <label class="check"><input type="checkbox" id="logEnabled"> Enable logging</label>
+        <label class="check"><input type="checkbox" id="logFull"> Full logging mode</label>
+        <label class="check"><input type="checkbox" id="logFile"> Write to a file</label>
+        <label class="check"><input type="checkbox" id="logSyslog"> Remote syslog</label>
+      </div>
+      <div class="row logging-fields">
+        <label for="logFilePath">Log file</label>
+        <input type="text" id="logFilePath" value="tinysamcp.log" autocomplete="off">
+      </div>
+      <div class="row logging-fields">
+        <label for="logSyslogHost">Syslog host</label>
+        <input type="text" id="logSyslogHost" value="127.0.0.1" autocomplete="off">
+        <label for="logSyslogPort">Port</label>
+        <input type="number" id="logSyslogPort" value="514" min="1" max="65535">
+        <label for="logSyslogProtocol">Protocol</label>
+        <select id="logSyslogProtocol">
+          <option value="udp" selected>UDP</option>
+          <option value="tcp">TCP</option>
+        </select>
+      </div>
+      <div class="row">
+        <button id="applyLogging" type="button">Apply logging</button>
+      </div>
+    </section>
+
     <section class="card">
       <p class="label">Commands for the selected firmware</p>
       <p id="commandNote" class="muted">Choose a device to list its console commands.</p>
