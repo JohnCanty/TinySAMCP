@@ -186,6 +186,73 @@ def test_rigexpert_page_lists_writes_off():
         assert "RigExpert (Default Firmware)" in page
         assert "RigExpert (MATCHDAY Firmware)" in page
         assert "Inspired by Coffee and Ham Radios and TheSmokinApe" in page
+        assert "experimental packed protocol" in page
+
+
+def test_aa55_packet_matches_antscope_decode():
+    from tinysamcp.aa55 import decode_line, encode_line, host_frequency_hz, uses_packed_serial
+
+    line = encode_line(50.0, -12.0, 3)
+    assert len(line) == 14
+    decoded = decode_line(line)
+    assert decoded is not None
+    assert decoded["valid"] is True
+    assert decoded["id"] == 3
+    assert decoded["r"] == pytest.approx(50.0, abs=0.2)
+    assert decoded["x"] == pytest.approx(-12.0, abs=0.2)
+    assert uses_packed_serial("AA-55 ZOOM 126 REV 1", "AA-55 ZOOM", "com")
+    assert not uses_packed_serial("AA-55 ZOOM 125 REV 1", "AA-55 ZOOM", "com")
+    assert not uses_packed_serial("AA-54 123 REV 1", "AA-54", "com")
+    assert not uses_packed_serial("AA-55 ZOOM 126 REV 1", "AA-55 ZOOM", "hid")
+    assert host_frequency_hz(10_000_000, 10_000_000, 5, 0) == 10_000_000
+    assert host_frequency_hz(10_000_000, 10_000_000, 5, 4) == 18_000_000
+    assert host_frequency_hz(10_000_000, 10_000_000, 5, 5) == 20_000_000
+
+
+def test_packed_aa55_read_returns_rx(session: AnalyzerSession):
+    device = FakeRigExpert("AA-55 ZOOM", version="126")
+    device.start()
+    try:
+        session.set_device_profile("rigexpert-default")
+        identity = session.connect(device.path)
+        assert identity["packed_serial"] is True
+        assert "experimental" in identity["experimental"].lower()
+        session.set_write_permission("set_sweep", True)
+        session.set_sweep(10_000_000, 20_000_000, 5)
+        trace = session.read_trace(2)
+        assert trace["count"] == 6
+        assert trace["rx"][0]["r"] == pytest.approx(50.0, abs=0.2)
+        assert trace["rx"][0]["x"] == pytest.approx(0.0, abs=0.2)
+        assert trace["frequencies_hz"][0] == pytest.approx(10_000_000)
+        assert trace["frequencies_hz"][-1] == pytest.approx(20_000_000)
+        assert any(len(line) == 14 for line in device.packed_lines)
+        assert "FRX5" in device.commands
+        before = list(device.commands)
+        with pytest.raises(TinySAError) as caught:
+            session.read_trace(1)
+        assert "packed FDB" in str(caught.value)
+        assert device.commands == before
+        note = session.listed_commands()["note"]
+        assert "Experimental" in note
+    finally:
+        session.disconnect()
+        device.stop()
+
+
+def test_aa55_firmware_125_stays_on_text(session: AnalyzerSession):
+    device = FakeRigExpert("AA-55 ZOOM", version="125")
+    device.start()
+    try:
+        session.set_device_profile("rigexpert-default")
+        identity = session.connect(device.path)
+        assert identity["packed_serial"] is False
+        trace = session.read_trace(2)
+        assert trace["count"] == 100
+        assert "," in trace["raw_data"]
+        assert device.packed_lines == []
+    finally:
+        session.disconnect()
+        device.stop()
 
 
 def test_match_u_is_not_matchday():

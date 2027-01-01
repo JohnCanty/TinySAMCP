@@ -256,6 +256,8 @@ def identity_payload(identity: dict[str, Any], port: str | None, version_text: s
         "kind": identity["kind"],
         "firmware": identity["firmware"],
         "family": identity.get("family"),
+        "packed_serial": bool(identity.get("packed_serial")),
+        "experimental": identity.get("experimental") or "",
         "version_text": version_text,
         "info_text": info_text,
     }
@@ -612,7 +614,7 @@ def _tools_for(profile_id: str, family: str, commands: list[dict[str, str]]) -> 
     if profile_id in RIGEXPERT_PROFILES:
         extras = (
             ("read_device_info", "Read model, firmware, and hardware info."),
-            ("read_trace", "Read a RigExpert R/X measurement, or S21 when which is 1."),
+            ("read_trace", "Read a RigExpert R/X measurement, or S21 when which is 1. Experimental AA-55 packed serial reads R/X only."),
         )
         if profile_id == PROFILE_MATCHDAY:
             extras = (

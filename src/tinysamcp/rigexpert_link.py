@@ -77,6 +77,8 @@ class RigExpertLink:
             self._write_payload(payload)
             if collect == "measure":
                 return self._read_measurement(points or 1, wait)
+            if collect == "packed":
+                return self._read_packed(points or 1, wait)
             if collect == "fullinfo":
                 return self._read_fullinfo(wait)
             if collect == "ver":
@@ -210,6 +212,57 @@ class RigExpertLink:
             # Some replies put OK after the rows. Keep what arrived if the count matches later.
             pass
         return "\n".join(lines)
+
+    def _read_packed(self, points: int, timeout: float) -> str:
+        """Read AA-55 packed FRX lines. Sends z{point} the way AntScope2 does."""
+        from tinysamcp.aa55 import MAX_ATTEMPTS, decode_line
+
+        deadline = time.monotonic() + timeout
+        rows: list[str] = []
+        current = 0
+        wait_for_lost = False
+        skip_attempts = 0
+        disconnect_attempts = MAX_ATTEMPTS
+        retries = 0
+        while current < points and time.monotonic() < deadline:
+            try:
+                line = self._read_until_line(max(0.05, deadline - time.monotonic()))
+            except DeviceTimeoutError:
+                break
+            stripped = line.strip()
+            if not stripped:
+                continue
+            if stripped.upper() == "ERROR":
+                raise TinySAError("The RigExpert answered ERROR to that measurement.")
+            if "OK" in stripped.upper() and "," not in stripped and len(stripped) != 14:
+                continue
+            decoded = decode_line(stripped)
+            if decoded is None or not decoded["valid"]:
+                self._write_payload(f"z{current}\r\n".encode("ascii"))
+                wait_for_lost = True
+                skip_attempts = MAX_ATTEMPTS
+                disconnect_attempts = MAX_ATTEMPTS
+                retries += 1
+                if retries > points * MAX_ATTEMPTS:
+                    raise TinySAError("The experimental AA-55 packed read kept receiving bad lines.")
+                continue
+            if wait_for_lost and int(decoded["id"]) != current:
+                disconnect_attempts -= 1
+                if disconnect_attempts <= 0:
+                    raise TinySAError("The experimental AA-55 packed read lost the expected point.")
+                skip_attempts -= 1
+                if skip_attempts == 0:
+                    skip_attempts = MAX_ATTEMPTS
+                    self._write_payload(f"z{current}\r\n".encode("ascii"))
+                continue
+            wait_for_lost = False
+            rows.append(
+                f"{decoded['id']},{decoded['r']},{decoded['x']}"
+            )
+            current += 1
+        if len(rows) < points:
+            raise DeviceTimeoutError("The analyzer did not return measurement data.")
+        return "\n".join(rows)
 
     def _read_until_line(self, timeout: float) -> str:
         deadline = time.monotonic() + timeout

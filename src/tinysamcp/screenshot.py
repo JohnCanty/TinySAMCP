@@ -326,7 +326,7 @@ def rigexpert_screenshot_plan(
         if version is not None and version > 125:
             raise TinySAError(
                 "AA-55 firmware newer than 125 uses the packed serial protocol. "
-                "TinySAMCP does not send that protocol, and the screenshot button is off in that mode. "
+                "AntScope2 turns the screenshot button off in that mode. "
                 "Nothing was sent to the radio."
             )
     name = "AA-1500 ZOOM SE" if model == "AA-1500 SE" else model
