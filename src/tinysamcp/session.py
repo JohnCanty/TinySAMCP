@@ -713,10 +713,14 @@ class AnalyzerSession:
                 "AntScope2 serial does not parse packed FDB or S21, so which=1 sends nothing."
             )
         command = f"FDB{points}" if which == 1 else f"FRX{points}"
-        timeout = max(8.0, points * 0.2)
+        # Packed FRX n returns n+1 lines. Text reads keep the existing point count.
+        from tinysamcp.aa55 import packed_point_count
+
+        returned = packed_point_count(points) if packed else points
+        timeout = max(8.0, returned * 0.2)
         collect = "packed" if packed else "measure"
         with self._lock:
-            text = self._require().command(command, timeout=timeout, collect=collect, points=points)
+            text = self._require().command(command, timeout=timeout, collect=collect, points=returned)
         if packed:
             rows = self._packed_rows(text, points)
         else:

@@ -206,6 +206,7 @@ def test_aa55_packet_matches_antscope_decode():
     assert not uses_packed_serial("AA-55 ZOOM 126 REV 1", "AA-55 ZOOM", "hid")
     assert host_frequency_hz(10_000_000, 10_000_000, 5, 0) == 10_000_000
     assert host_frequency_hz(10_000_000, 10_000_000, 5, 4) == 18_000_000
+    assert host_frequency_hz(10_000_000, 10_000_000, 5, 5) == 20_000_000
 
 
 def test_packed_aa55_read_returns_rx(session: AnalyzerSession):
@@ -219,11 +220,11 @@ def test_packed_aa55_read_returns_rx(session: AnalyzerSession):
         session.set_write_permission("set_sweep", True)
         session.set_sweep(10_000_000, 20_000_000, 5)
         trace = session.read_trace(2)
-        assert trace["count"] == 5
+        assert trace["count"] == 6
         assert trace["rx"][0]["r"] == pytest.approx(50.0, abs=0.2)
         assert trace["rx"][0]["x"] == pytest.approx(0.0, abs=0.2)
         assert trace["frequencies_hz"][0] == pytest.approx(10_000_000)
-        assert trace["frequencies_hz"][-1] == pytest.approx(18_000_000)
+        assert trace["frequencies_hz"][-1] == pytest.approx(20_000_000)
         assert any(len(line) == 14 for line in device.packed_lines)
         assert "FRX5" in device.commands
         before = list(device.commands)

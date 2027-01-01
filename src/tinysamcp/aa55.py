@@ -45,7 +45,8 @@ MAX_ATTEMPTS = 5
 PACKED_NOTE = (
     "Experimental AA-55 packed serial protocol. AntScope2 uses it after VER "
     "when the name contains AA-55 and the firmware number is above 125. "
-    "TinySAMCP decodes 14-character R/X lines and computes frequency on the host. "
+    "TinySAMCP decodes 14-character R/X lines. FRX n returns n+1 points, and the host "
+    "computes frequency as start plus the point index times span divided by n. "
     "S21 is not included, because the AntScope2 serial parser does not read packed FDB. "
     "This still needs a real AA-55."
 )
@@ -157,9 +158,14 @@ def uses_packed_serial(version_text: str, model: str, transport: str) -> bool:
     return version is not None and version > 125
 
 
-def host_frequency_hz(start_hz: float, span_hz: float, points: int, index: int) -> float:
-    """AA55BTPacket frequency: start plus index times span divided by the point count."""
-    if points <= 0:
+def packed_point_count(frx_points: int) -> int:
+    """FRX n returns n+1 points. AntScope2 labels indices 0 through n."""
+    return max(1, int(frx_points)) + 1
+
+
+def host_frequency_hz(start_hz: float, span_hz: float, frx_points: int, index: int) -> float:
+    """AA55BTPacket frequency: start plus index times span divided by the FRX argument."""
+    if frx_points <= 0:
         return start_hz
-    step = int(span_hz) // int(points)
+    step = int(span_hz) // int(frx_points)
     return float(int(start_hz) + index * step)

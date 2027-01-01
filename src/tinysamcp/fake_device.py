@@ -720,10 +720,11 @@ class FakeRigExpert:
             self.stopped = False
             self._write("OK\r\n")
             if self._packed() and upper.startswith("FRX"):
-                from tinysamcp.aa55 import encode_line
+                from tinysamcp.aa55 import encode_line, packed_point_count
 
                 self.packed_lines = []
-                for index in range(self.points):
+                # FRX n returns n+1 packed lines, ids 0 through n.
+                for index in range(packed_point_count(self.points)):
                     packed = encode_line(50.0, 0.0, index)
                     self.packed_lines.append(packed)
                     self._write(packed + "\r\n")
