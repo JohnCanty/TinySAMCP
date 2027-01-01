@@ -84,7 +84,14 @@ LEFT_OUT_DEFAULT = (
     ("calt", "Developer-mode calibration in AntScope2."),
     ("calrl", "AntScope2 autocalibration write."),
     ("CALFIVEKOHM", "Developer-mode calibration in AntScope2."),
-    ("screenshot", "Binary screen capture, and many serial models need LCD2Clip."),
+    (
+        "screenshot on MATCHDAY, 0×0 models, and serial models other than AA-230 ZOOM and AA-55 ZOOM",
+        "MATCHDAY does not document screenshot. AntScope2 marks some models 0×0. Serial screenshot is confirmed only for AA-230 ZOOM and AA-55 ZOOM.",
+    ),
+    (
+        "AA-55 packed screenshot",
+        "AntScope2 turns the screenshot button off when AA-55 firmware uses the packed protocol after firmware 125.",
+    ),
     ("FLASHH", "Reads measurements stored on the analyzer; the reply layout is not a confirmed text table."),
     ("FLASHFRX", "Reads one stored measurement; the reply layout is not a confirmed text table."),
     ("EFRX", "User-data measurement mode, not the R/X sweep TinySAMCP returns."),
@@ -226,6 +233,8 @@ def read_allowed(command: str, profile: str, transport: str = "com") -> bool:
         return True
     if re.fullmatch(r"FDB\d+", text, re.IGNORECASE):
         return True
+    if text.lower() == "screenshot":
+        return True
     return False
 
 
@@ -248,6 +257,12 @@ def default_commands() -> list[dict[str, str]]:
         _entry("FULLINFO", "read_device_info", "read", "HID hardware info, including NAME. MATCHDAY and AntScope2 HID both send it."),
         _entry("FRX{points}", "read_trace", "read", "Start an R/X measurement and read frequency, R, and X. Reply frequencies are MHz."),
         _entry("FDB{points}", "read_trace", "read", "Start an S21 measurement. read_trace which=1 uses FDB. Reply frequencies are MHz."),
+        _entry(
+            "screenshot",
+            "capture_screenshot",
+            "read",
+            "HID screenshot when AntScope2 can build an image. Serial screenshot only for AA-230 ZOOM and AA-55 ZOOM.",
+        ),
         _entry("FQ{center_Hz}", "set_sweep", "write", "Set the measurement center frequency in Hz."),
         _entry("SW{span_Hz}", "set_sweep", "write", "Set the measurement span in Hz."),
         _entry("off", "pause_sweep", "write", "Stop the measurement."),

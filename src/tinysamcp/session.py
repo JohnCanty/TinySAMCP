@@ -72,6 +72,7 @@ class AnalyzerSession:
         self._write_permissions = default_write_permissions()
         self._profile = DEFAULT_PROFILE
         self._rigexpert_sweep: dict[str, float | int] | None = None
+        self._last_screenshot: bytes | None = None
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -208,6 +209,7 @@ class AnalyzerSession:
             self._port = None
             self._identity = None
             self._last_error = None
+            self._last_screenshot = None
             return self.snapshot()
 
     def identify(self) -> dict[str, Any]:
@@ -373,6 +375,92 @@ class AnalyzerSession:
                 "battery_volts": parse_vbat_volts(text),
                 "port": self._port,
             }
+
+    def capture_screenshot(self) -> dict[str, Any]:
+        """Read the analyzer screen and return a PNG. This is a read and changes no settings."""
+        import base64
+
+        from tinysamcp.screenshot import (
+            RigExpertScreenshotDecoder,
+            console_screen_size,
+            decode_console_capture,
+            encode_png,
+            rigexpert_screenshot_plan,
+            rotate_quarter_turn,
+        )
+
+        with self._lock:
+            link = self._require()
+            if self._profile in RIGEXPERT_PROFILES:
+                identity, version, info = self._read_rigexpert_identity(link)
+                self._accept_or_refuse(identity, version, info)
+                self._identity = identity
+                plan = rigexpert_screenshot_plan(
+                    self._profile,
+                    identity.get("model") or "",
+                    getattr(link, "transport", "com"),
+                    f"{version}\n{info}",
+                )
+                decoder = RigExpertScreenshotDecoder(plan)
+                link.screenshot_bytes(decoder, timeout=45.0)
+                rgb, width, height = decoder.image()
+                png = encode_png(rgb, width, height)
+                self._last_screenshot = png
+                return {
+                    "port": self._port,
+                    "profile": self._profile,
+                    "model": identity.get("model"),
+                    "command": "screenshot",
+                    "format": "rigexpert",
+                    "width": width,
+                    "height": height,
+                    "mime_type": "image/png",
+                    "png_base64": base64.b64encode(png).decode("ascii"),
+                }
+            identity, version, info = self._read_identity(link)
+            self._accept_or_refuse(identity, version, info)
+            self._identity = identity
+            width, height, portrait = console_screen_size(
+                self._profile, identity, version, info
+            )
+
+            def ready(buf: bytes) -> int | None:
+                decoded = decode_console_capture(buf, width, height)
+                if decoded is None:
+                    return None
+                return decoded[4]
+
+            raw = link.capture_bytes("capture", ready, timeout=45.0)
+            decoded = decode_console_capture(raw, width, height)
+            if decoded is None:
+                raise TinySAError("The screen capture could not be decoded.")
+            rgb, got_w, got_h, fmt, _used = decoded
+            if portrait:
+                rgb, got_w, got_h = rotate_quarter_turn(rgb, got_w, got_h)
+            png = encode_png(rgb, got_w, got_h)
+            self._last_screenshot = png
+            return {
+                "port": self._port,
+                "profile": self._profile,
+                "model": identity.get("model"),
+                "command": "capture",
+                "format": fmt,
+                "width": got_w,
+                "height": got_h,
+                "rotated": portrait,
+                "mime_type": "image/png",
+                "png_base64": base64.b64encode(png).decode("ascii"),
+            }
+
+    def last_screenshot_png(self) -> bytes:
+        with self._lock:
+            png = getattr(self, "_last_screenshot", None)
+            if not png:
+                payload = self.capture_screenshot()
+                import base64
+
+                return base64.b64decode(payload["png_base64"])
+            return png
 
     def list_device_commands(self) -> dict[str, Any]:
         with self._lock:

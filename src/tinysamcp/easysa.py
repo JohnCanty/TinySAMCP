@@ -126,7 +126,6 @@ def left_out() -> list[dict[str, str]]:
             "reason": "The command stays in the table, but ui_measure prints that measure is not in EasySA.",
         },
         {"command": "scanraw", "reason": "The reply is binary (CMD_BINARY)."},
-        {"command": "capture", "reason": "The reply is raw or RLE screen pixels, not a text console reply."},
         {"command": "sd_read", "reason": "The reply is binary file bytes. Registered on the EasySA Ultra build."},
         {"command": "touchcal", "reason": "The command waits for a touch on the analyzer screen."},
         {"command": "touchtest", "reason": "The command waits for a touch on the analyzer screen."},

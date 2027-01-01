@@ -6,6 +6,7 @@ from typing import Annotated, Any
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.utilities.types import Image
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -145,6 +146,22 @@ def build_mcp(backend: Backend | None = None) -> MCPServer:
     def list_device_commands() -> str:
         """Ask the analyzer for its help text listing firmware commands."""
         return dumps(run("list_device_commands"))
+
+    @mcp.tool(annotations=READ, structured_output=False)
+    def capture_screenshot():
+        """Read the analyzer screen and return a PNG image. This is a read and does not change settings."""
+        import base64
+
+        payload = run("capture_screenshot")
+        png = base64.b64decode(payload["png_base64"])
+        summary = {
+            key: payload[key]
+            for key in ("port", "profile", "model", "command", "format", "width", "height", "mime_type")
+            if key in payload
+        }
+        if payload.get("rotated"):
+            summary["rotated"] = True
+        return [dumps(summary), Image(data=png, format="png")]
 
     @mcp.tool(annotations=WRITE)
     def set_sweep(

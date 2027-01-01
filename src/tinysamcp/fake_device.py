@@ -9,11 +9,13 @@ from __future__ import annotations
 import os
 import pty
 import select
+import struct
 import threading
 import time
 import tty
 
 from tinysamcp.protocol import parse_frequency_hz
+from tinysamcp.screenshot import color_rle_bytes, mono_hex_bytes, pack_rgb565_be
 
 
 class FakeTinySA:
@@ -107,8 +109,25 @@ class FakeTinySA:
         if not line:
             self._write("\r\nch> ")
             return
+        if line.split()[0] == "capture":
+            self._write_capture(line)
+            return
         body = self._body(line)
         self._write(f"{line}\r\n{body}ch> ")
+
+    def screen_size(self) -> tuple[int, int]:
+        if self.model in {"tinySA Ultra", "EasySA"}:
+            return 480, 320
+        return 320, 240
+
+    def _write_capture(self, line: str) -> None:
+        width, height = self.screen_size()
+        parts = line.split()
+        if len(parts) > 1 and self.model in {"tinySA Ultra", "EasySA", "EasySA Lite"}:
+            payload = fake_rle8(width, height, accent=(0, 180, 80))
+        else:
+            payload = fake_rgb565(width, height, accent=(0, 180, 80))
+        self._write_bytes(line.encode("ascii") + b"\r\n" + payload + b"ch> ")
 
     def _body(self, line: str) -> str:
         parts = line.split()
@@ -310,7 +329,10 @@ class FakeTinySA:
         return [self.start_hz + i * step for i in range(self.points)]
 
     def _write(self, text: str) -> None:
-        os.write(self.master_fd, text.encode("ascii"))
+        self._write_bytes(text.encode("ascii"))
+
+    def _write_bytes(self, data: bytes) -> None:
+        _write_all(self.master_fd, data)
 
 
 def _resize_series(values: list[float], points: int, fill: float) -> list[float]:
@@ -519,8 +541,31 @@ class FakeNanoVNA:
         if line == "refresh off" and self.banner["family"] == "dislord":
             self._write("refresh off\r\nch> ")
             return
+        if line.split()[0] == "capture":
+            self._write_capture(line)
+            return
         body = self._body(line)
         self._write(f"{line}\r\n{body}ch> ")
+
+    def screen_size(self) -> tuple[int, int]:
+        info = self.banner["info"].lower()
+        if self.profile == "nanovna-factory":
+            return 320, 240
+        if "lite" in info:
+            return 320, 240
+        if "h 4" in info or "h4" in info:
+            return 480, 320
+        return 320, 240
+
+    def _write_capture(self, line: str) -> None:
+        width, height = self.screen_size()
+        parts = line.split()
+        # NanoVNApe keeps plain capture. DipStick uses RLE8 only when capture has an argument.
+        if len(parts) > 1 and self.profile == "nanovna-dipstick":
+            payload = fake_rle8(width, height, accent=(40, 80, 220))
+        else:
+            payload = fake_rgb565(width, height, accent=(40, 80, 220))
+        self._write_bytes(line.encode("ascii") + b"\r\n" + payload + b"ch> ")
 
     def _body(self, line: str) -> str:
         parts = line.split()
@@ -604,7 +649,10 @@ class FakeNanoVNA:
         return [self.start_hz + i * step for i in range(self.points)]
 
     def _write(self, text: str) -> None:
-        os.write(self.master_fd, text.encode("ascii"))
+        self._write_bytes(text.encode("ascii"))
+
+    def _write_bytes(self, data: bytes) -> None:
+        _write_all(self.master_fd, data)
 
 
 class FakeRigExpert:
@@ -742,6 +790,13 @@ class FakeRigExpert:
             self.stopped = True
             self._write("OK\r\n")
             return
+        if upper == "SCREENSHOT":
+            payload = fake_rigexpert_screenshot(self.model)
+            if payload is None:
+                self._write("ERROR\r\n")
+                return
+            self._write_bytes(b"screenshot: " + payload)
+            return
         self._write("ERROR\r\n")
 
     def _packed(self) -> bool:
@@ -751,7 +806,10 @@ class FakeRigExpert:
         return uses_packed_serial(banner, self.model, "com")
 
     def _write(self, text: str) -> None:
-        os.write(self.master_fd, text.encode("ascii"))
+        self._write_bytes(text.encode("ascii"))
+
+    def _write_bytes(self, data: bytes) -> None:
+        _write_all(self.master_fd, data)
 
 
 class FakeMatchdayHid:
@@ -845,6 +903,79 @@ def _resize_pairs(values: list[tuple[float, float]], points: int) -> list[tuple[
         imag = values[left][1] * (1 - frac) + values[right][1] * frac
         resized.append((real, imag))
     return resized
+
+
+def fake_rgb565(width: int, height: int, accent: tuple[int, int, int]) -> bytes:
+    """A recognizable RGB565 frame: dark field, colored border, and a center bar."""
+    out = bytearray()
+    for y in range(height):
+        for x in range(width):
+            if x < 4 or y < 4 or x >= width - 4 or y >= height - 4:
+                color = accent
+            elif height // 2 - 6 <= y <= height // 2 + 6:
+                color = (240, 240, 240)
+            else:
+                color = (16, 16, 24)
+            out.extend(pack_rgb565_be(*color))
+    return bytes(out)
+
+
+def fake_rle8(width: int, height: int, accent: tuple[int, int, int]) -> bytes:
+    """BM RLE8 capture with a two-color palette, matching the firmware header."""
+    background = pack_rgb565_be(16, 16, 24)
+    mark = pack_rgb565_be(*accent)
+    header = struct.pack("<HHHBBH", 0x4D42, width, height, 8, 1, 4)
+    palette = background + mark
+    rows = bytearray()
+    for y in range(height):
+        indexes = bytes(1 if y < 8 or y >= height - 8 else 0 for _ in range(width))
+        packed = _packbits(indexes)
+        rows.extend(struct.pack("<H", len(packed)))
+        rows.extend(packed)
+    return header + palette + bytes(rows)
+
+
+def _packbits(indexes: bytes) -> bytes:
+    out = bytearray()
+    i = 0
+    while i < len(indexes):
+        run = 1
+        while i + run < len(indexes) and indexes[i + run] == indexes[i] and run < 128:
+            run += 1
+        if run >= 3:
+            out.append(257 - run)
+            out.append(indexes[i])
+            i += run
+            continue
+        start = i
+        i += 1
+        while i < len(indexes) and i - start < 128:
+            run = 1
+            while i + run < len(indexes) and indexes[i + run] == indexes[i] and run < 128:
+                run += 1
+            if run >= 3:
+                break
+            i += 1
+        literal = indexes[start:i]
+        out.append(len(literal) - 1)
+        out.extend(literal)
+    return bytes(out)
+
+
+def fake_rigexpert_screenshot(model: str) -> bytes | None:
+    if model in {"AA-30", "AA-54", "AA-170"}:
+        return mono_hex_bytes(133, 64, black=False)
+    if model in {"AA-230 ZOOM", "AA-55 ZOOM"}:
+        height, width = (220, 290) if model == "AA-230 ZOOM" else (240, 320)
+        return color_rle_bytes(height * width, color=0x07E0)
+    return None
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        view = view[written:]
 
 
 def _line_end(buf: bytearray) -> int | None:

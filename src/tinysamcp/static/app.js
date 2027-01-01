@@ -6,6 +6,7 @@ const errorBox = document.getElementById("error");
 const connectBtn = document.getElementById("connectBtn");
 const disconnectBtn = document.getElementById("disconnectBtn");
 const readTraceBtn = document.getElementById("readTraceBtn");
+const captureScreenBtn = document.getElementById("captureScreenBtn");
 const THEME_KEY = "tinysamcp-theme";
 
 function currentTheme() {
@@ -132,6 +133,7 @@ function renderStatus(status) {
   connectBtn.disabled = status.connected;
   disconnectBtn.disabled = !status.connected;
   readTraceBtn.disabled = !status.connected;
+  if (captureScreenBtn) captureScreenBtn.disabled = !status.connected;
   renderWrites(status);
   if (status.connected && status.identity) {
     document.getElementById("deviceModel").textContent = status.identity.model;
@@ -221,6 +223,19 @@ disconnectBtn.onclick = async () => {
   } catch (err) {
     showError(err.message);
     await loadTools().catch(() => {});
+  }
+};
+if (captureScreenBtn) captureScreenBtn.onclick = async () => {
+  showError("");
+  try {
+    const shot = await api("/api/screenshot");
+    document.getElementById("screenSummary").textContent =
+      `${shot.model || "Analyzer"} screen ${shot.width}×${shot.height}, ${shot.format}.`;
+    const image = document.getElementById("screenImage");
+    image.hidden = false;
+    image.src = "data:image/png;base64," + shot.png_base64;
+  } catch (err) {
+    showError(err.message);
   }
 };
 readTraceBtn.onclick = async () => {

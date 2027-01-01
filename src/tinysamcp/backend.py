@@ -26,6 +26,7 @@ class Backend(Protocol):
     def read_status(self) -> dict[str, Any]: ...
     def read_markers(self) -> dict[str, Any]: ...
     def read_battery(self) -> dict[str, Any]: ...
+    def capture_screenshot(self) -> dict[str, Any]: ...
     def list_device_commands(self) -> dict[str, Any]: ...
     def write_permissions(self) -> dict[str, Any]: ...
     def set_sweep(
@@ -116,6 +117,9 @@ class RemoteBackend:
     def read_battery(self) -> dict[str, Any]:
         return self._get("/api/battery")
 
+    def capture_screenshot(self) -> dict[str, Any]:
+        return self._request("GET", "/api/screenshot", timeout=90)
+
     def list_device_commands(self) -> dict[str, Any]:
         return self._get("/api/help")
 
@@ -177,7 +181,13 @@ class RemoteBackend:
     def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", path, body)
 
-    def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        timeout: float = 30,
+    ) -> dict[str, Any]:
         data = None if body is None else json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             self.base + path,
@@ -186,7 +196,7 @@ class RemoteBackend:
             headers={"Content-Type": "application/json"} if data else {},
         )
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")

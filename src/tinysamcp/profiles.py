@@ -438,6 +438,12 @@ def _tinysa_commands() -> list[dict[str, str]]:
         _entry("status", "read_status", "read", "Whether the sweep is paused or running."),
         _entry("marker", "read_markers", "read", "Marker positions and levels."),
         _entry("vbat", "read_battery", "read", "Battery voltage."),
+        _entry(
+            "capture",
+            "capture_screenshot",
+            "read",
+            "Read the screen. Raw RGB565, or RLE8 when capture is sent with an argument.",
+        ),
         _entry("refresh off", "connect", "write", "Restore the console after other PC apps. Sent on connect."),
         _entry(
             "sweep {start} {stop} [points]",
@@ -469,6 +475,12 @@ def _easysa_commands() -> list[dict[str, str]]:
         _entry("status", "read_status", "read", "Paused or Resumed."),
         _entry("marker", "read_markers", "read", "Enabled markers: id, index, frequency, and level."),
         _entry("vbat", "read_battery", "read", "Battery voltage in millivolts."),
+        _entry(
+            "capture",
+            "capture_screenshot",
+            "read",
+            "Read the screen. Raw RGB565, or RLE8 when capture is sent with an argument.",
+        ),
         _entry("refresh off", "connect", "write", "Restore the console after other PC apps. Sent on connect."),
         _entry(
             "sweep {start} {stop} [points]",
@@ -503,6 +515,12 @@ def _nanovna_commands(profile_id: str, family: str, board: str | None = None) ->
         _entry("trace", "read_trace_settings", "read", "Trace settings text."),
         _entry("marker", "read_markers", "read", "Marker readout with no arguments."),
         _entry("vbat", "read_battery", "read", "Battery voltage."),
+        _entry(
+            "capture",
+            "capture_screenshot",
+            "read",
+            "Read the screen as RGB565. DipStick can also return RLE8 when capture has an argument.",
+        ),
     ]
     if family == "dislord":
         commands.append(
@@ -605,6 +623,7 @@ def _tools_for(profile_id: str, family: str, commands: list[dict[str, str]]) -> 
         if profile_id == PROFILE_RIGEXPERT:
             extras = extras + (
                 ("read_frequencies", "Read frequencies from an R/X measurement."),
+                ("capture_screenshot", "Read a RigExpert screenshot when this model can return one."),
                 ("set_sweep", "Set center and span with FQ and SW. Needs the set_sweep permission."),
                 ("pause_sweep", "Send off to stop the measurement. Needs the pause_sweep permission."),
             )
@@ -625,6 +644,7 @@ def _tools_for(profile_id: str, family: str, commands: list[dict[str, str]]) -> 
             ("read_markers", "Read marker positions and levels. Does not move markers."),
             ("read_battery", "Read the analyzer battery voltage."),
             ("list_device_commands", "Ask the analyzer for its help text listing firmware commands."),
+            ("capture_screenshot", "Read the analyzer screen as a PNG image. Does not change settings."),
             ("set_sweep", "Set sweep start, stop, and optional point count. Needs the set_sweep permission."),
             ("set_rbw", "Set resolution bandwidth, including auto. Needs the set_rbw permission."),
             ("set_marker", "Set or move a marker with the firmware marker command. Needs the set_marker permission."),
@@ -645,6 +665,7 @@ def _tools_for(profile_id: str, family: str, commands: list[dict[str, str]]) -> 
             ("read_markers", "Read marker positions. Does not move markers."),
             ("read_battery", "Read the analyzer battery voltage."),
             ("list_device_commands", "Ask the analyzer for its help text listing firmware commands."),
+            ("capture_screenshot", "Read the analyzer screen as a PNG image. Does not change settings."),
             (
                 "set_sweep",
                 "Set sweep start and stop. Needs the set_sweep permission."
