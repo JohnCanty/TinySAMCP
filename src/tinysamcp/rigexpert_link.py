@@ -83,6 +83,41 @@ class RigExpertLink:
                 return self._read_ver(wait)
             return self._read_ok(wait)
 
+    def screenshot_bytes(self, decoder: Any, timeout: float = 45.0) -> None:
+        """Send screenshot and feed binary bytes until the decoder has a full image."""
+        if not read_allowed("screenshot", self.profile, self.transport):
+            raise TinySAError("Refusing to send a command that can change settings: screenshot")
+        payload = b"screenshot\r"
+        with self._lock:
+            self._write_payload(payload)
+            if self._pending:
+                decoder.feed(bytes(self._pending))
+                self._pending = bytearray()
+            deadline = time.monotonic() + timeout
+            quiet_until = None
+            while not decoder.complete():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise DeviceTimeoutError("The RigExpert did not return a complete screenshot.")
+                chunk = self._read_binary_chunk()
+                if chunk:
+                    decoder.feed(chunk)
+                    quiet_until = None
+                    continue
+                if quiet_until is None:
+                    quiet_until = time.monotonic() + 0.4
+                elif time.monotonic() >= quiet_until and decoder.pixels:
+                    break
+                time.sleep(min(0.01, remaining))
+            if not decoder.complete():
+                raise TinySAError("The RigExpert screenshot ended before every pixel arrived.")
+
+    def _read_binary_chunk(self) -> bytes:
+        if self.transport == "hid":
+            return self._read_hid_payload()
+        waiting = getattr(self.port, "in_waiting", 0) or 0
+        return self.port.read(max(1, waiting or 1))
+
     def _write_payload(self, payload: bytes) -> None:
         if self.transport == "hid":
             self._write_hid(payload)
